@@ -31,6 +31,16 @@ pub enum Error {
 
 pub type Result<T> = std::result::Result<T, Error>;
 
+impl std::fmt::Display for Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Error::Value(_, m) | Error::Refused(_, m) | Error::Http(_, m) | Error::Internal(m) => f.write_str(m),
+        }
+    }
+}
+
+impl std::error::Error for Error {}
+
 impl Error {
     pub fn editor(msg: impl Into<String>) -> Self {
         Error::Value(Kind::Editor, msg.into())

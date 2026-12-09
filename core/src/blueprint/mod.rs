@@ -7,11 +7,11 @@
 
 mod assembly;
 mod binfab;
-mod codec;
+pub mod codec;
 mod editor;
 mod game_data;
 mod lint;
-mod materials;
+pub mod materials;
 mod merge;
 mod model;
 mod multipart;
@@ -20,7 +20,7 @@ mod pyzlib;
 mod qb;
 mod tmod;
 mod transform;
-mod util;
+pub mod util;
 mod workshop;
 
 #[cfg(test)]
