@@ -10,9 +10,11 @@ use regex::Regex;
 use serde_json::{json, Map, Value};
 
 use super::binfab::{extract_strings, BinString};
+use super::cache::Dataset;
+use super::localize::{load_language, Localize};
 use super::prefab_ally::{
-    clean_localized_text, extract_designer_from_blueprint, find_prefabs, infer_mastery_base, load_blueprint_path_map, load_language_map, load_multiplier_file_map,
-    load_prefabs, prefabs_index, require_prefabs_root, resolve_blueprint_catalog_path, resolve_localized_value, BlueprintMap, GameFiles, LanguageMap, MultiplierMap,
+    clean_localized_text, extract_designer_from_blueprint, find_prefabs, infer_mastery_base, load_blueprint_path_map, load_multiplier_file_map, load_prefabs,
+    prefabs_index, require_prefabs_root, resolve_blueprint_catalog_path, resolve_localized_value, GameFiles, LanguageMap, MultiplierMap,
 };
 use crate::py;
 
@@ -282,53 +284,70 @@ pub fn choose_memento_blueprint(strings: &[BinString]) -> String {
     candidates.into_iter().next().unwrap_or_default()
 }
 
-struct Ctx<'a> {
-    lookup: HashMap<String, &'a [BinString]>,
-    blueprints: &'a BlueprintMap,
-    language: &'a LanguageMap,
-    multipliers: &'a MultiplierMap,
+/// Everything about one memento that does not depend on the language.
+struct MementoRaw {
+    identifier: String,
+    category: String,
+    name_key: String,
+    desc_key: String,
+    raw_blueprint: String,
+    blueprint: String,
+    designer: String,
+    mastery: i64,
+    base: i64,
+    from_multiplier: bool,
 }
 
-impl<'a> Ctx<'a> {
-    fn strings(&self, identifier: &str) -> &'a [BinString] {
-        self.lookup.get(identifier).or_else(|| self.lookup.get(&identifier.to_lowercase())).copied().unwrap_or(&[])
+fn parse_memento(identifier: &str, category: &str, strings: &[BinString], blueprints: &super::prefab_ally::BlueprintMap, multipliers: &MultiplierMap) -> MementoRaw {
+    let (name_key, desc_key) = extract_memento_localization_keys(strings);
+    let raw_blueprint = choose_memento_blueprint(strings);
+    let mut blueprint = resolve_blueprint_catalog_path(&raw_blueprint, blueprints);
+    if blueprint.is_empty() {
+        blueprint = raw_blueprint.strip_suffix(".blueprint").unwrap_or(&raw_blueprint).to_string();
     }
+    let (_, base) = infer_mastery_base(identifier);
+    let row = multipliers.get(identifier);
+    let designer = match extract_designer_from_blueprint(&blueprint) {
+        d if d.is_empty() => "Trove Team".to_string(),
+        d => d,
+    };
+    MementoRaw {
+        identifier: identifier.to_string(),
+        category: category.to_string(),
+        name_key,
+        desc_key,
+        raw_blueprint,
+        blueprint,
+        designer,
+        mastery: row.map_or(base, |r| r.predicted),
+        base,
+        from_multiplier: row.is_some(),
+    }
+}
 
-    fn record(&self, identifier: &str, category: &str, profiles: &[TierProfile]) -> Map<String, Value> {
-        let strings = self.strings(identifier);
-        let (name_key, desc_key) = extract_memento_localization_keys(strings);
-        let name = resolve_localized_value(self.language, &name_key);
-        let desc = resolve_localized_value(self.language, &desc_key);
-        let raw_blueprint = choose_memento_blueprint(strings);
-        let mut blueprint = resolve_blueprint_catalog_path(&raw_blueprint, self.blueprints);
-        if blueprint.is_empty() {
-            blueprint = raw_blueprint.strip_suffix(".blueprint").unwrap_or(&raw_blueprint).to_string();
-        }
-        let biome_name = if category == "DelveBiome" { infer_memento_biome_name(identifier, &raw_blueprint, &name_key, &name, category, profiles) } else { String::new() };
+impl MementoRaw {
+    fn record(&self, language: &LanguageMap, profiles: &[TierProfile]) -> Map<String, Value> {
+        let (identifier, category) = (self.identifier.as_str(), self.category.as_str());
+        let name = resolve_localized_value(language, &self.name_key);
+        let desc = resolve_localized_value(language, &self.desc_key);
+        let biome_name = if category == "DelveBiome" { infer_memento_biome_name(identifier, &self.raw_blueprint, &self.name_key, &name, category, profiles) } else { String::new() };
         let (source_label, source_name) = build_memento_source(category, &name, &biome_name);
-        let (_, base) = infer_mastery_base(identifier);
-        let row = self.multipliers.get(identifier);
-        let mastery = row.map_or(base, |r| r.predicted);
-        let designer = match extract_designer_from_blueprint(&blueprint) {
-            d if d.is_empty() => "Trove Team".to_string(),
-            d => d,
-        };
         let v = json!({
             "name": name,
             "desc": desc,
             "category": category,
-            "designer": designer,
+            "designer": self.designer,
             "filename": identifier,
-            "blueprint": blueprint,
+            "blueprint": self.blueprint,
             "biome_name": biome_name,
             "context_name": source_name,
             "source_label": source_label,
             "source_name": source_name,
-            "mastery": mastery.to_string(),
-            "mastery_base": base.to_string(),
-            "mastery_source": if row.is_some() { "multiplier" } else { "base" },
-            "name_key": name_key,
-            "desc_key": desc_key,
+            "mastery": self.mastery.to_string(),
+            "mastery_base": self.base.to_string(),
+            "mastery_source": if self.from_multiplier { "multiplier" } else { "base" },
+            "name_key": self.name_key,
+            "desc_key": self.desc_key,
             "stats": [],
             "ability_paths": [],
         });
@@ -339,9 +358,21 @@ impl<'a> Ctx<'a> {
     }
 }
 
+/// The mementos with their language strings still unresolved. Biomes are matched by
+/// their localized names, so that matching runs per language.
+pub struct ParsedMementos {
+    game_path: String,
+    mementos: Vec<MementoRaw>,
+    collection_categories: usize,
+    item_unlocker_prefabs: usize,
+}
+
 pub fn build_mementos_dataset(game_path: &Path, locale: &str) -> Result<(Map<String, Value>, Map<String, Value>)> {
+    parse_mementos_dataset(game_path)?.localize(&*load_language(game_path, locale)?)
+}
+
+pub fn parse_mementos_dataset(game_path: &Path) -> Result<ParsedMementos> {
     let game = &GameFiles::open(game_path);
-    let language = load_language_map(game, locale)?;
     let blueprints = load_blueprint_path_map(game)?;
     let categories = load_collection_memento_category_map(game)?;
     let multipliers = load_memento_multipliers_map(game)?;
@@ -360,41 +391,51 @@ pub fn build_mementos_dataset(game_path: &Path, locale: &str) -> Result<(Map<Str
     for (l, s) in loaded.iter().zip(&strings) {
         lookup.insert(l.m.key.to_lowercase(), s);
     }
-    let ctx = Ctx { lookup, blueprints: &blueprints, language: &language, multipliers: &multipliers };
-    let mut profiles = build_tier_profiles(&language);
+    let strings_of = |identifier: &str| -> &[BinString] { lookup.get(identifier).or_else(|| lookup.get(&identifier.to_lowercase())).copied().unwrap_or(&[]) };
 
     let mut identifiers: Vec<(&String, &String)> = categories.iter().filter(|(_, c)| !matches!(c.as_str(), "InProgress" | "ReadyForGame" | "Hidden")).collect();
     identifiers.sort_unstable();
+    let mementos = identifiers.into_iter().map(|(id, category)| parse_memento(id, category, strings_of(id), &blueprints, &multipliers)).collect();
+    Ok(ParsedMementos {
+        game_path: py::path_str_simple(game_path),
+        mementos,
+        collection_categories: categories.len(),
+        item_unlocker_prefabs: matches.len(),
+    })
+}
 
-    let mut merged = Map::new();
-    for &(identifier, category) in identifiers.iter().filter(|(_, c)| c.as_str() == "DelveBiome") {
-        let raw_blueprint = choose_memento_blueprint(ctx.strings(identifier));
-        let record = ctx.record(identifier, category, &profiles);
-        let biome = record["biome_name"].as_str().unwrap_or("").to_string();
-        if !biome.is_empty() {
-            if let Some(i) = match_tier_by_biome_name(&profiles, &biome) {
-                let values = build_source_values(identifier, &raw_blueprint, record["name_key"].as_str().unwrap_or(""), record["name"].as_str().unwrap_or(""));
-                enrich_tier_profile(&mut profiles[i], &values);
+impl Localize for ParsedMementos {
+    fn localize(&self, language: &LanguageMap) -> Result<Dataset> {
+        let mut profiles = build_tier_profiles(language);
+        let mut merged = Map::new();
+        for m in self.mementos.iter().filter(|m| m.category == "DelveBiome") {
+            let record = m.record(language, &profiles);
+            let biome = record["biome_name"].as_str().unwrap_or("").to_string();
+            if !biome.is_empty() {
+                if let Some(i) = match_tier_by_biome_name(&profiles, &biome) {
+                    let values = build_source_values(&m.identifier, &m.raw_blueprint, record["name_key"].as_str().unwrap_or(""), record["name"].as_str().unwrap_or(""));
+                    enrich_tier_profile(&mut profiles[i], &values);
+                }
             }
+            merged.insert(m.identifier.clone(), Value::Object(record));
         }
-        merged.insert(identifier.clone(), Value::Object(record));
-    }
-    for &(identifier, category) in identifiers.iter().filter(|(_, c)| c.as_str() != "DelveBiome") {
-        merged.insert(identifier.clone(), Value::Object(ctx.record(identifier, category, &profiles)));
-    }
+        for m in self.mementos.iter().filter(|m| m.category != "DelveBiome") {
+            merged.insert(m.identifier.clone(), Value::Object(m.record(language, &profiles)));
+        }
 
-    let count = |f: &dyn Fn(&Value) -> bool| merged.values().filter(|r| f(r)).count();
-    let mut manifest = Map::new();
-    manifest.insert("game_path".into(), json!(py::path_str_simple(game_path)));
-    manifest.insert("memento_count".into(), json!(merged.len()));
-    manifest.insert("collection_categories".into(), json!(categories.len()));
-    manifest.insert("item_unlocker_prefabs".into(), json!(matches.len()));
-    manifest.insert("decoded_names".into(), json!(count(&|r| r["name"] != "")));
-    manifest.insert("decoded_descriptions".into(), json!(count(&|r| r["desc"] != "")));
-    manifest.insert("decoded_blueprints".into(), json!(count(&|r| r["blueprint"] != "")));
-    manifest.insert("decoded_mastery".into(), json!(count(&|r| r["mastery"] != "" && r["mastery"] != "0")));
-    manifest.insert("decoded_categories".into(), json!(count(&|r| r["category"] != "" && r["category"] != "Unknown")));
-    Ok((merged, manifest))
+        let count = |f: &dyn Fn(&Value) -> bool| merged.values().filter(|r| f(r)).count();
+        let mut manifest = Map::new();
+        manifest.insert("game_path".into(), json!(self.game_path));
+        manifest.insert("memento_count".into(), json!(merged.len()));
+        manifest.insert("collection_categories".into(), json!(self.collection_categories));
+        manifest.insert("item_unlocker_prefabs".into(), json!(self.item_unlocker_prefabs));
+        manifest.insert("decoded_names".into(), json!(count(&|r| r["name"] != "")));
+        manifest.insert("decoded_descriptions".into(), json!(count(&|r| r["desc"] != "")));
+        manifest.insert("decoded_blueprints".into(), json!(count(&|r| r["blueprint"] != "")));
+        manifest.insert("decoded_mastery".into(), json!(count(&|r| r["mastery"] != "" && r["mastery"] != "0")));
+        manifest.insert("decoded_categories".into(), json!(count(&|r| r["category"] != "" && r["category"] != "Unknown")));
+        Ok((merged, manifest))
+    }
 }
 
 #[cfg(test)]

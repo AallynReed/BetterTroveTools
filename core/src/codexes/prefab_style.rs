@@ -8,7 +8,9 @@ use rayon::prelude::*;
 use serde_json::{json, Map, Value};
 
 use super::binfab_reader::decode_identity;
-use super::prefab_ally::{load_geode_multipliers_map, load_language_map, load_multipliers_map, read_files, resolve_localized_value, MultiplierMap, GameFiles, PrefabIndex};
+use super::cache::Dataset;
+use super::localize::{load_language, Localize, Row, Text};
+use super::prefab_ally::{load_geode_multipliers_map, load_multipliers_map, read_files, GameFiles, LanguageMap, MultiplierMap, PrefabIndex};
 use super::prefab_badge::{first_blueprint, identity_name_key};
 use crate::py;
 use crate::game::archive::IndexedFile;
@@ -52,16 +54,25 @@ fn multiplier_for(rel: &str, rows: &MultiplierMap) -> Option<i64> {
 }
 
 pub fn build_styles_dataset(game_path: &Path, locale: &str) -> Result<(Map<String, Value>, Map<String, Value>)> {
+    parse_styles_dataset(game_path)?.localize(&*load_language(game_path, locale)?)
+}
+
+/// The styles with their language strings still unresolved.
+pub struct ParsedStyles {
+    game_path: String,
+    rows: Vec<Row>,
+}
+
+pub fn parse_styles_dataset(game_path: &Path) -> Result<ParsedStyles> {
     let game = &GameFiles::open(game_path);
     let index = PrefabIndex::build(game)?;
-    let language = load_language_map(game, locale)?;
     let multipliers = load_multipliers_map(game)?;
     let geode = load_geode_multipliers_map(game)?;
 
     let mut lookups: Vec<&str> = index.keys().filter(|k| k.starts_with(STYLE_PREFIX) && k.ends_with(".binfab")).collect();
     lookups.sort_unstable();
     let files: Vec<&IndexedFile> = lookups.iter().map(|k| index.get(k).unwrap()).collect();
-    let rows: Vec<(String, Value)> = files
+    let rows: Vec<Row> = files
         .par_iter()
         .zip(read_files(&files)?)
         .map(|(&file, content)| {
@@ -70,15 +81,12 @@ pub fn build_styles_dataset(game_path: &Path, locale: &str) -> Result<(Map<Strin
             let identity = decode_identity(&content)?;
             let name_key = identity.as_ref().and_then(|i| i.name_key.clone()).unwrap_or_default();
             let desc_key = identity.as_ref().and_then(|i| i.desc_key.clone()).unwrap_or_default();
-            let mut name = resolve_localized_value(&language, &name_key);
-            if name.is_empty() {
-                name = py::title(&eid.replace('_', " "));
-            }
+            let name = Text::new(name_key, py::title(&eid.replace('_', " ")));
             let family = style_family(&identifier);
             let category = if family.is_empty() { identity.as_ref().and_then(|i| i.category.clone()).unwrap_or_default() } else { family.to_string() };
             let row = json!({
-                "name": name,
-                "desc": resolve_localized_value(&language, &desc_key),
+                "name": "",
+                "desc": "",
                 "category": category,
                 "family": family,
                 "equipment_ref": eid,
@@ -88,19 +96,25 @@ pub fn build_styles_dataset(game_path: &Path, locale: &str) -> Result<(Map<Strin
                 "filename": identifier,
                 "name_key": identity_name_key(&identity),
             });
-            Ok((identifier, row))
+            Ok(Row::new(identifier, row, name, Text::new(desc_key, "")))
         })
         .collect::<Result<_>>()?;
-    let rows: Map<String, Value> = rows.into_iter().collect();
+    Ok(ParsedStyles { game_path: py::path_str_simple(game_path), rows })
+}
 
-    let families: BTreeSet<&str> = rows.values().filter_map(|r| r["family"].as_str()).filter(|s| !s.is_empty()).collect();
-    let mut manifest = Map::new();
-    manifest.insert("game_path".into(), json!(py::path_str_simple(game_path)));
-    manifest.insert("style_count".into(), json!(rows.len()));
-    manifest.insert("families".into(), json!(families));
-    manifest.insert("decoded_names".into(), json!(rows.values().filter(|r| r["name"] != "").count()));
-    manifest.insert("decoded_descriptions".into(), json!(rows.values().filter(|r| r["desc"] != "").count()));
-    manifest.insert("with_geode".into(), json!(rows.values().filter(|r| r["mastery_geode"].as_i64().unwrap_or(0) != 0).count()));
-    manifest.insert("total_mastery".into(), json!(rows.values().map(|r| r["mastery"].as_i64().unwrap_or(0)).sum::<i64>()));
-    Ok((rows, manifest))
+impl Localize for ParsedStyles {
+    fn localize(&self, language: &LanguageMap) -> Result<Dataset> {
+        let rows: Map<String, Value> = self.rows.par_iter().map(|r| (r.id.clone(), Value::Object(r.localize(language)))).collect::<Vec<_>>().into_iter().collect();
+
+        let families: BTreeSet<&str> = rows.values().filter_map(|r| r["family"].as_str()).filter(|s| !s.is_empty()).collect();
+        let mut manifest = Map::new();
+        manifest.insert("game_path".into(), json!(self.game_path));
+        manifest.insert("style_count".into(), json!(rows.len()));
+        manifest.insert("families".into(), json!(families));
+        manifest.insert("decoded_names".into(), json!(rows.values().filter(|r| r["name"] != "").count()));
+        manifest.insert("decoded_descriptions".into(), json!(rows.values().filter(|r| r["desc"] != "").count()));
+        manifest.insert("with_geode".into(), json!(rows.values().filter(|r| r["mastery_geode"].as_i64().unwrap_or(0) != 0).count()));
+        manifest.insert("total_mastery".into(), json!(rows.values().map(|r| r["mastery"].as_i64().unwrap_or(0)).sum::<i64>()));
+        Ok((rows, manifest))
+    }
 }

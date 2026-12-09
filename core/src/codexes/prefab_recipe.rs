@@ -14,9 +14,11 @@ use serde_json::{json, Map, Value};
 use super::binfab::{extract_strings, zig_zag_decode};
 use super::binfab_reader::{decode_identity, harvest_strings, int_value};
 use super::prefab_ally::{
-    clean_localized_text, extract_designer_from_blueprint, load_blueprint_path_map, load_language_map, load_multipliers_map, read_files, read_varint,
-    resolve_blueprint_catalog_path, resolve_localized_value, Blob, BlueprintMap, GameFiles, LanguageMap, MultiplierMap, PrefabIndex,
+    clean_localized_text, extract_designer_from_blueprint, load_blueprint_path_map, load_multipliers_map, read_files, read_varint,
+    resolve_blueprint_catalog_path, Blob, BlueprintMap, GameFiles, LanguageMap, MultiplierMap, PrefabIndex,
 };
+use super::cache::Dataset;
+use super::localize::{load_language, Localize, Text};
 use crate::py;
 use crate::game::archive::IndexedFile;
 
@@ -307,7 +309,41 @@ pub struct PrefabMetadata {
     pub strings: Vec<String>,
 }
 
+/// [`PrefabMetadata`] before its name and description are looked up.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PrefabRaw {
+    pub name: Text,
+    pub desc: Text,
+    pub blueprint: String,
+    pub blueprint_source: &'static str,
+    pub designer: String,
+    pub display_category: String,
+    pub tradable: Option<bool>,
+    pub strings: Vec<String>,
+}
+
+impl PrefabRaw {
+    pub fn localize(&self, language: &LanguageMap) -> PrefabMetadata {
+        PrefabMetadata {
+            name: self.name.resolve(language),
+            desc: self.desc.resolve(language),
+            blueprint: self.blueprint.clone(),
+            blueprint_source: self.blueprint_source,
+            designer: self.designer.clone(),
+            name_key: self.name.key.clone(),
+            desc_key: self.desc.key.clone(),
+            display_category: self.display_category.clone(),
+            tradable: self.tradable,
+            strings: self.strings.clone(),
+        }
+    }
+}
+
 pub fn extract_prefab_metadata(prefab_path: &str, content: &[u8], language: &LanguageMap, blueprints: &BlueprintMap) -> Result<PrefabMetadata> {
+    Ok(extract_prefab_raw(prefab_path, content, blueprints)?.localize(language))
+}
+
+pub fn extract_prefab_raw(prefab_path: &str, content: &[u8], blueprints: &BlueprintMap) -> Result<PrefabRaw> {
     let strings: Vec<String> = extract_strings(content).iter().map(|s| normalize_recipe_string(&s.text)).filter(|s| !s.is_empty()).collect();
     let identity = decode_identity(content)?;
     let (mut name_key, mut desc_key, mut literal_name) = (String::new(), String::new(), String::new());
@@ -352,22 +388,17 @@ pub fn extract_prefab_metadata(prefab_path: &str, content: &[u8], language: &Lan
         source = "fallback";
     }
     let resolved = resolve_blueprint_catalog_path(&blueprint, blueprints);
-    let mut name = resolve_localized_value(language, &name_key);
-    if name.is_empty() {
-        name = if literal_name.is_empty() { pretty_name_from_path(prefab_path) } else { literal_name };
-    }
+    let fallback_name = if literal_name.is_empty() { pretty_name_from_path(prefab_path) } else { literal_name };
     let designer = match extract_designer_from_blueprint(&resolved) {
         d if d.is_empty() => "Trove Team".to_string(),
         d => d,
     };
-    Ok(PrefabMetadata {
-        name,
-        desc: resolve_localized_value(language, &desc_key),
+    Ok(PrefabRaw {
+        name: Text::new(name_key, fallback_name),
+        desc: Text::new(desc_key, ""),
         blueprint: resolved,
         blueprint_source: source,
         designer,
-        name_key,
-        desc_key,
         display_category,
         tradable,
         strings,
@@ -545,8 +576,8 @@ pub fn build_recipe_provider_map(index: &PrefabIndex) -> Result<HashMap<String, 
 /// One `item_meta_cache` entry: a field is `None` where the Python dict lacked the key.
 #[derive(Debug, Clone, Default)]
 struct MetaEntry {
-    name: Option<String>,
-    desc: Option<String>,
+    name: Option<Text>,
+    desc: Option<Text>,
     blueprint: Option<String>,
     blueprint_source: Option<&'static str>,
     designer: Option<String>,
@@ -556,7 +587,7 @@ struct MetaEntry {
 }
 
 impl MetaEntry {
-    fn from_meta(m: &PrefabMetadata) -> Self {
+    fn from_meta(m: &PrefabRaw) -> Self {
         MetaEntry {
             name: Some(m.name.clone()),
             desc: Some(m.desc.clone()),
@@ -569,10 +600,10 @@ impl MetaEntry {
 }
 
 /// What a referenced prefab resolves to: its metadata and the LootTable / decay markers.
-type Resolved = Option<(PrefabMetadata, bool, bool)>;
+type Resolved = Option<(PrefabRaw, bool, bool)>;
 
 /// [`PrefabIndex::read_prefab_content`] for each path, then its metadata (in parallel).
-fn resolve_referenced<'a>(index: &PrefabIndex, paths: &'a [String], language: &LanguageMap, blueprints: &BlueprintMap) -> Result<HashMap<&'a str, Resolved>> {
+fn resolve_referenced<'a>(index: &PrefabIndex, paths: &'a [String], blueprints: &BlueprintMap) -> Result<HashMap<&'a str, Resolved>> {
     let targets: Vec<Option<&IndexedFile>> = paths.iter().map(|p| index.lookup_prefab(p)).collect();
     let mut contents = read_files(&targets.iter().flatten().copied().collect::<Vec<_>>())?.into_iter();
     let contents: Vec<Option<Blob>> = targets.iter().map(|t| t.and_then(|_| contents.next())).collect();
@@ -583,7 +614,7 @@ fn resolve_referenced<'a>(index: &PrefabIndex, paths: &'a [String], language: &L
         .map(|((path, target), content)| {
             let resolved = match (target, content) {
                 (Some(f), Some(c)) => {
-                    let meta = extract_prefab_metadata(&f.full_path, &c, language, blueprints)?;
+                    let meta = extract_prefab_raw(&f.full_path, &c, blueprints)?;
                     Some((meta, py::contains(&c, b"LootTable"), py::contains(&c, b"quantitydecay")))
                 }
                 _ => None,
@@ -601,10 +632,35 @@ struct RecipeScan<'a> {
     output_path: String,
 }
 
+/// One recipe row and the strings it still needs. Each name has a fallback for when it
+/// comes out empty.
+struct RecipeRow {
+    id: String,
+    fields: Map<String, Value>,
+    name: (Text, String),
+    desc: Text,
+    ingredients: Vec<(Text, String)>,
+}
+
+/// The recipes with their language strings still unresolved.
+pub struct ParsedRecipes {
+    game_path: String,
+    rows: Vec<RecipeRow>,
+    decoded_outputs: usize,
+    decoded_blueprints: usize,
+    heuristic_blueprints: usize,
+    total_ingredients: usize,
+    catalogue_rows: usize,
+    provider_recipes: usize,
+}
+
 pub fn build_recipes_dataset(game_path: &Path, locale: &str) -> Result<(Map<String, Value>, Map<String, Value>)> {
+    parse_recipes_dataset(game_path)?.localize(&*load_language(game_path, locale)?)
+}
+
+pub fn parse_recipes_dataset(game_path: &Path) -> Result<ParsedRecipes> {
     let game = &GameFiles::open(game_path);
     let index = PrefabIndex::build(game)?;
-    let language = load_language_map(game, locale)?;
     let blueprints = load_blueprint_path_map(game)?;
     let multipliers = load_multipliers_map(game)?;
     let known_ids = known_recipe_ids(&index);
@@ -635,10 +691,10 @@ pub fn build_recipes_dataset(game_path: &Path, locale: &str) -> Result<(Map<Stri
     referenced.sort_unstable();
     referenced.dedup();
     referenced.retain(|r| !r.is_empty());
-    let resolved = resolve_referenced(&index, &referenced, &language, &blueprints)?;
+    let resolved = resolve_referenced(&index, &referenced, &blueprints)?;
 
     let mut cache: HashMap<String, MetaEntry> = HashMap::new();
-    let mut rows = Map::new();
+    let mut rows = Vec::new();
     let (mut decoded_outputs, mut heuristic_bp, mut decoded_bp, mut total_ingredients) = (0, 0, 0, 0);
     for scan in &scans {
         let output = normalized_output(scan);
@@ -647,8 +703,8 @@ pub fn build_recipes_dataset(game_path: &Path, locale: &str) -> Result<(Map<Stri
         }
         let fallback_path = if scan.output_path.is_empty() { scan.file.full_path.as_str() } else { scan.output_path.as_str() };
         let default_meta = || MetaEntry {
-            name: Some(pretty_name_from_path(fallback_path)),
-            desc: Some(String::new()),
+            name: Some(Text::new("", pretty_name_from_path(fallback_path))),
+            desc: Some(Text::default()),
             blueprint: Some(py::stem_any_sep(fallback_path).to_string()),
             blueprint_source: Some("fallback"),
             designer: Some("Trove Team".into()),
@@ -680,6 +736,7 @@ pub fn build_recipes_dataset(game_path: &Path, locale: &str) -> Result<(Map<Stri
 
         let mut ingredient_paths = HashSet::new();
         let mut ingredients = Vec::new();
+        let mut ingredient_names = Vec::new();
         for row in &scan.quantified {
             let path = normalize_recipe_string(&row.path);
             if path.is_empty() || path == output || path.starts_with("collections/") {
@@ -689,14 +746,14 @@ pub fn build_recipes_dataset(game_path: &Path, locale: &str) -> Result<(Map<Stri
             let fallback = pretty_name_from_path(&path);
             let cached = cache.entry(path.to_lowercase()).or_insert_with(|| match &resolved[path.as_str()] {
                 Some((meta, _, _)) => MetaEntry::from_meta(meta),
-                None => MetaEntry { name: Some(fallback.clone()), ..Default::default() },
+                None => MetaEntry { name: Some(Text::new("", fallback.clone())), ..Default::default() },
             });
-            let name = cached.name.clone().filter(|n| !n.is_empty()).unwrap_or(fallback);
+            ingredient_names.push((cached.name.clone().unwrap_or_default(), fallback));
             ingredients.push(json!({
                 "path": path,
                 "amount": int_value(row.amount),
                 "raw_amount": int_value(row.amount_raw as i128),
-                "name": name,
+                "name": "",
             }));
         }
         total_ingredients += ingredients.len();
@@ -706,55 +763,91 @@ pub fn build_recipes_dataset(game_path: &Path, locale: &str) -> Result<(Map<Stri
         let stem = recipe_id.replace('\\', "/").rsplit('/').next().unwrap_or("").to_lowercase();
         let catalogue_info = catalogue.get(&stem);
         let provider_rows: Vec<Value> = providers.get(&stem).map(|rows| rows.iter().map(ProviderRow::to_value).collect()).unwrap_or_default();
-        let name = output_meta.name.clone().filter(|n| !n.is_empty()).unwrap_or_else(|| pretty_name_from_path(&recipe_id));
-        rows.insert(
-            recipe_id.clone(),
-            json!({
-                "name": name,
-                "desc": output_meta.desc.clone().unwrap_or_default(),
-                "category": category_from_output(&recipe_id, &output),
-                "designer": output_meta.designer.clone().unwrap_or_else(|| "Trove Team".into()),
-                "filename": recipe_id,
-                "mastery": mastery.value.map(int_value),
-                "mastery_source": mastery.source,
-                "mastery_prefab_byte": mastery.prefab_byte.map(|b| int_value(b as i128)),
-                "blueprint": output_meta.blueprint.clone().unwrap_or_default(),
-                "lootbox": output_meta.lootbox.unwrap_or(false),
-                "decay": output_meta.decay.unwrap_or(false),
-                "unlock_count": output_meta.unlocks.unwrap_or(0),
-                "output_path": output,
-                "output_amount": int_value(derive_output_amount(&output, &scan.quantified)),
-                "ingredients": ingredients,
-                "requirements": decode_requirements(&scan.strings, &ingredient_paths, &output),
-                "raw_string_count": scan.strings.len(),
-                "in_catalogue": catalogue_info.is_some(),
-                "catalogue": catalogue_info.map(CatalogueEntry::to_value),
-                "providers": provider_rows,
-            }),
-        );
+        let fields = json!({
+            "name": "",
+            "desc": "",
+            "category": category_from_output(&recipe_id, &output),
+            "designer": output_meta.designer.clone().unwrap_or_else(|| "Trove Team".into()),
+            "filename": recipe_id,
+            "mastery": mastery.value.map(int_value),
+            "mastery_source": mastery.source,
+            "mastery_prefab_byte": mastery.prefab_byte.map(|b| int_value(b as i128)),
+            "blueprint": output_meta.blueprint.clone().unwrap_or_default(),
+            "lootbox": output_meta.lootbox.unwrap_or(false),
+            "decay": output_meta.decay.unwrap_or(false),
+            "unlock_count": output_meta.unlocks.unwrap_or(0),
+            "output_path": output,
+            "output_amount": int_value(derive_output_amount(&output, &scan.quantified)),
+            "ingredients": ingredients,
+            "requirements": decode_requirements(&scan.strings, &ingredient_paths, &output),
+            "raw_string_count": scan.strings.len(),
+            "in_catalogue": catalogue_info.is_some(),
+            "catalogue": catalogue_info.map(CatalogueEntry::to_value),
+            "providers": provider_rows,
+        });
+        let Value::Object(fields) = fields else { unreachable!() };
+        rows.push(RecipeRow {
+            name: (output_meta.name.clone().unwrap_or_default(), pretty_name_from_path(&recipe_id)),
+            id: recipe_id,
+            fields,
+            desc: output_meta.desc.clone().unwrap_or_default(),
+            ingredients: ingredient_names,
+        });
     }
 
-    let count = |f: &dyn Fn(&Value) -> bool| rows.values().filter(|r| f(r)).count();
-    let truthy = |v: &Value| crate::args::truthy(v);
-    let mut manifest = Map::new();
-    manifest.insert("game_path".into(), json!(py::path_str_simple(game_path)));
-    manifest.insert("recipe_count".into(), json!(rows.len()));
-    manifest.insert("decoded_outputs".into(), json!(decoded_outputs));
-    manifest.insert("resolved_names".into(), json!(count(&|r| truthy(&r["name"]))));
-    manifest.insert("resolved_descriptions".into(), json!(count(&|r| truthy(&r["desc"]))));
-    manifest.insert("decoded_blueprints".into(), json!(decoded_bp));
-    manifest.insert("heuristic_blueprints".into(), json!(heuristic_bp));
-    manifest.insert("with_requirements".into(), json!(count(&|r| truthy(&r["requirements"]))));
-    manifest.insert("with_ingredients".into(), json!(count(&|r| truthy(&r["ingredients"]))));
-    manifest.insert("total_ingredients".into(), json!(total_ingredients));
-    manifest.insert("mastery_from_multipliers".into(), json!(count(&|r| r["mastery_source"] == "multipliers")));
-    manifest.insert("mastery_from_prefab".into(), json!(count(&|r| r["mastery_source"] == "prefab")));
-    manifest.insert("mastery_review_only".into(), json!(count(&|r| r["mastery_source"] == "review")));
-    manifest.insert("catalogue_rows".into(), json!(catalogue.len()));
-    manifest.insert("in_catalogue".into(), json!(count(&|r| truthy(&r["in_catalogue"]))));
-    manifest.insert("with_providers".into(), json!(count(&|r| truthy(&r["providers"]))));
-    manifest.insert("provider_recipes".into(), json!(providers.len()));
-    Ok((rows, manifest))
+    Ok(ParsedRecipes {
+        game_path: py::path_str_simple(game_path),
+        rows,
+        decoded_outputs,
+        decoded_blueprints: decoded_bp,
+        heuristic_blueprints: heuristic_bp,
+        total_ingredients,
+        catalogue_rows: catalogue.len(),
+        provider_recipes: providers.len(),
+    })
+}
+
+impl Localize for ParsedRecipes {
+    fn localize(&self, language: &LanguageMap) -> Result<Dataset> {
+        let rows: Vec<(String, Value)> = self
+            .rows
+            .par_iter()
+            .map(|r| {
+                let mut fields = r.fields.clone();
+                fields.insert("name".into(), json!(r.name.0.resolve_or(language, || r.name.1.clone())));
+                fields.insert("desc".into(), json!(r.desc.resolve(language)));
+                if let Some(Value::Array(list)) = fields.get_mut("ingredients") {
+                    for (item, (name, fallback)) in list.iter_mut().zip(&r.ingredients) {
+                        item["name"] = json!(name.resolve_or(language, || fallback.clone()));
+                    }
+                }
+                (r.id.clone(), Value::Object(fields))
+            })
+            .collect();
+        let rows: Map<String, Value> = rows.into_iter().collect();
+
+        let count = |f: &dyn Fn(&Value) -> bool| rows.values().filter(|r| f(r)).count();
+        let truthy = |v: &Value| crate::args::truthy(v);
+        let mut manifest = Map::new();
+        manifest.insert("game_path".into(), json!(self.game_path));
+        manifest.insert("recipe_count".into(), json!(rows.len()));
+        manifest.insert("decoded_outputs".into(), json!(self.decoded_outputs));
+        manifest.insert("resolved_names".into(), json!(count(&|r| truthy(&r["name"]))));
+        manifest.insert("resolved_descriptions".into(), json!(count(&|r| truthy(&r["desc"]))));
+        manifest.insert("decoded_blueprints".into(), json!(self.decoded_blueprints));
+        manifest.insert("heuristic_blueprints".into(), json!(self.heuristic_blueprints));
+        manifest.insert("with_requirements".into(), json!(count(&|r| truthy(&r["requirements"]))));
+        manifest.insert("with_ingredients".into(), json!(count(&|r| truthy(&r["ingredients"]))));
+        manifest.insert("total_ingredients".into(), json!(self.total_ingredients));
+        manifest.insert("mastery_from_multipliers".into(), json!(count(&|r| r["mastery_source"] == "multipliers")));
+        manifest.insert("mastery_from_prefab".into(), json!(count(&|r| r["mastery_source"] == "prefab")));
+        manifest.insert("mastery_review_only".into(), json!(count(&|r| r["mastery_source"] == "review")));
+        manifest.insert("catalogue_rows".into(), json!(self.catalogue_rows));
+        manifest.insert("in_catalogue".into(), json!(count(&|r| truthy(&r["in_catalogue"]))));
+        manifest.insert("with_providers".into(), json!(count(&|r| truthy(&r["providers"]))));
+        manifest.insert("provider_recipes".into(), json!(self.provider_recipes));
+        Ok((rows, manifest))
+    }
 }
 
 #[cfg(test)]

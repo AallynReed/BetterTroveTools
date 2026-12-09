@@ -9,7 +9,9 @@ use rayon::prelude::*;
 use serde_json::{json, Map, Value};
 
 use super::binfab_reader::{decode_identity, harvest_strings};
-use super::prefab_ally::{load_language_map, read_files, resolve_localized_value, GameFiles, PrefabIndex};
+use super::cache::Dataset;
+use super::localize::{load_language, Localize, Row, Text};
+use super::prefab_ally::{read_files, GameFiles, LanguageMap, PrefabIndex};
 use super::prefab_badge::{first_blueprint, identity_name_key, sort_by_order};
 use crate::py;
 use crate::game::archive::IndexedFile;
@@ -97,16 +99,27 @@ pub fn parse_fish_weight_tiers(index: &PrefabIndex) -> Result<Vec<(f64, f64)>> {
 }
 
 pub fn build_fish_dataset(game_path: &Path, locale: &str) -> Result<(Map<String, Value>, Map<String, Value>)> {
+    parse_fish_dataset(game_path)?.localize(&*load_language(game_path, locale)?)
+}
+
+/// The fish with their language strings still unresolved. Rarity is read from the
+/// localized description, so it is worked out per language.
+pub struct ParsedFish {
+    game_path: String,
+    weights: Vec<(f64, f64)>,
+    rows: Vec<(Row, String)>,
+}
+
+pub fn parse_fish_dataset(game_path: &Path) -> Result<ParsedFish> {
     let game = &GameFiles::open(game_path);
     let index = PrefabIndex::build(game)?;
-    let language = load_language_map(game, locale)?;
     let catalogue = parse_fish_catalogue(&index)?;
     let weights = parse_fish_weight_tiers(&index)?;
 
     let mut lookups: Vec<&str> = index.keys().filter(|k| k.starts_with(FISH_PREFIX) && k.ends_with(".binfab")).collect();
     lookups.sort_unstable();
     let files: Vec<&IndexedFile> = lookups.iter().map(|k| index.get(k).unwrap()).collect();
-    let rows: Vec<(String, Value)> = files
+    let rows: Vec<(Row, String)> = files
         .par_iter()
         .zip(read_files(&files)?)
         .map(|(&file, content)| {
@@ -115,47 +128,61 @@ pub fn build_fish_dataset(game_path: &Path, locale: &str) -> Result<(Map<String,
             let identity = decode_identity(&content)?;
             let name_key = identity.as_ref().and_then(|i| i.name_key.clone()).unwrap_or_default();
             let desc_key = identity.as_ref().and_then(|i| i.desc_key.clone()).unwrap_or_default();
-            let mut name = resolve_localized_value(&language, &name_key);
-            if name.is_empty() {
-                name = py::title(&filename.replace('_', " "));
-            }
-            let desc = resolve_localized_value(&language, &desc_key);
-            let rarity = rarity_from(&filename, &desc);
-            let weight = RARITY_ORDER.iter().position(|r| *r == rarity.to_lowercase()).and_then(|t| weights.get(t));
+            let name = Text::new(name_key, py::title(&filename.replace('_', " ")));
             let row = json!({
-                "name": name,
-                "desc": desc,
+                "name": "",
+                "desc": "",
                 "source": source_from(&identifier),
-                "rarity": rarity,
+                "rarity": "",
                 "blueprint": first_blueprint(&content),
                 "tradable": identity.as_ref().and_then(|i| i.tradable),
                 "filename": identifier,
-                "weight_min": weight.map(|w| w.0),
-                "weight_max": weight.map(|w| w.1),
+                "weight_min": null,
+                "weight_max": null,
                 "trophies": catalogue.get(&identifier).cloned().unwrap_or_default(),
                 "name_key": identity_name_key(&identity),
             });
-            Ok((identifier, row))
+            Ok((Row::new(identifier, row, name, Text::new(desc_key, "")), filename))
         })
         .collect::<Result<_>>()?;
-    let rows: Map<String, Value> = rows.into_iter().collect();
+    Ok(ParsedFish { game_path: py::path_str_simple(game_path), weights, rows })
+}
 
-    let str_set = |field: &str| -> HashSet<String> { rows.values().filter_map(|r| r[field].as_str()).filter(|s| !s.is_empty()).map(str::to_string).collect() };
-    let sources: Vec<String> = str_set("source").into_iter().collect::<BTreeSet<_>>().into_iter().collect();
-    let count = |f: &dyn Fn(&Value) -> bool| rows.values().filter(|r| f(r)).count();
-    let truthy = |v: &Value| crate::args::truthy(v);
-    let mut manifest = Map::new();
-    manifest.insert("game_path".into(), json!(py::path_str_simple(game_path)));
-    manifest.insert("fish_count".into(), json!(rows.len()));
-    manifest.insert("sources".into(), json!(sources));
-    manifest.insert("rarities".into(), json!(sort_by_order(str_set("rarity"), &RARITY_ORDER)));
-    manifest.insert("decoded_names".into(), json!(count(&|r| truthy(&r["name"]))));
-    manifest.insert("decoded_descriptions".into(), json!(count(&|r| truthy(&r["desc"]))));
-    manifest.insert("with_blueprint".into(), json!(count(&|r| truthy(&r["blueprint"]))));
-    manifest.insert("with_trophies".into(), json!(count(&|r| truthy(&r["trophies"]))));
-    manifest.insert("with_weight".into(), json!(count(&|r| !r["weight_min"].is_null())));
-    manifest.insert("weight_tiers".into(), Value::Array(weights.iter().map(|(a, b)| json!({"min": a, "max": b})).collect()));
-    Ok((rows, manifest))
+impl Localize for ParsedFish {
+    fn localize(&self, language: &LanguageMap) -> Result<Dataset> {
+        let weights = &self.weights;
+        let rows: Vec<(String, Value)> = self
+            .rows
+            .par_iter()
+            .map(|(row, filename)| {
+                let mut fields = row.localize(language);
+                let rarity = rarity_from(filename, fields["desc"].as_str().unwrap_or(""));
+                let weight = RARITY_ORDER.iter().position(|r| *r == rarity.to_lowercase()).and_then(|t| weights.get(t));
+                fields.insert("rarity".into(), json!(rarity));
+                fields.insert("weight_min".into(), json!(weight.map(|w| w.0)));
+                fields.insert("weight_max".into(), json!(weight.map(|w| w.1)));
+                (row.id.clone(), Value::Object(fields))
+            })
+            .collect();
+        let rows: Map<String, Value> = rows.into_iter().collect();
+
+        let str_set = |field: &str| -> HashSet<String> { rows.values().filter_map(|r| r[field].as_str()).filter(|s| !s.is_empty()).map(str::to_string).collect() };
+        let sources: Vec<String> = str_set("source").into_iter().collect::<BTreeSet<_>>().into_iter().collect();
+        let count = |f: &dyn Fn(&Value) -> bool| rows.values().filter(|r| f(r)).count();
+        let truthy = |v: &Value| crate::args::truthy(v);
+        let mut manifest = Map::new();
+        manifest.insert("game_path".into(), json!(self.game_path));
+        manifest.insert("fish_count".into(), json!(rows.len()));
+        manifest.insert("sources".into(), json!(sources));
+        manifest.insert("rarities".into(), json!(sort_by_order(str_set("rarity"), &RARITY_ORDER)));
+        manifest.insert("decoded_names".into(), json!(count(&|r| truthy(&r["name"]))));
+        manifest.insert("decoded_descriptions".into(), json!(count(&|r| truthy(&r["desc"]))));
+        manifest.insert("with_blueprint".into(), json!(count(&|r| truthy(&r["blueprint"]))));
+        manifest.insert("with_trophies".into(), json!(count(&|r| truthy(&r["trophies"]))));
+        manifest.insert("with_weight".into(), json!(count(&|r| !r["weight_min"].is_null())));
+        manifest.insert("weight_tiers".into(), Value::Array(weights.iter().map(|(a, b)| json!({"min": a, "max": b})).collect()));
+        Ok((rows, manifest))
+    }
 }
 
 #[cfg(test)]

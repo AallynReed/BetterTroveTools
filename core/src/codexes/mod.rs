@@ -6,6 +6,7 @@ pub mod binfab;
 pub mod binfab_decoder;
 pub mod binfab_reader;
 pub mod cache;
+pub mod localize;
 pub mod prefab_ally;
 pub mod prefab_badge;
 pub mod prefab_fish;
@@ -24,6 +25,7 @@ use anyhow::Result;
 
 use crate::Cmd;
 use cache::{BuildArgs, Codex, Dataset};
+pub use localize::{load_language, Localize};
 
 fn allies(a: &BuildArgs) -> Result<Dataset> {
     let extract_dir = a.extract_dir.clone().unwrap_or_else(|| "build/prefabs_pet".into());
@@ -74,6 +76,22 @@ pub fn codexes() -> [&'static Codex; 8] {
 
 pub fn codex(key: &str) -> Option<&'static Codex> {
     codexes().into_iter().find(|c| c.key == key)
+}
+
+/// Reads one codex from an install without resolving any language strings; call
+/// [`Localize::localize`] on the result once per language (see [`load_language`]).
+pub fn parse_dataset(key: &str, game_path: &Path, extract_dir: Option<&Path>) -> Result<Box<dyn Localize>> {
+    Ok(match key {
+        "allies" => Box::new(prefab_ally::parse_allies_dataset(game_path, extract_dir.unwrap_or(Path::new("build/prefabs_pet")))?),
+        "badges" => Box::new(prefab_badge::parse_badges_dataset(game_path)?),
+        "fish" => Box::new(prefab_fish::parse_fish_dataset(game_path)?),
+        "items" => Box::new(prefab_item::parse_items_dataset(game_path)?),
+        "mementos" => Box::new(prefab_memento::parse_mementos_dataset(game_path)?),
+        "mounts" => Box::new(prefab_mount::parse_mounts_dataset(game_path)?),
+        "recipes" => Box::new(prefab_recipe::parse_recipes_dataset(game_path)?),
+        "styles" => Box::new(prefab_style::parse_styles_dataset(game_path)?),
+        _ => anyhow::bail!("unknown codex {}", key),
+    })
 }
 
 /// Builds one codex's dataset straight from an install, bypassing the cache.

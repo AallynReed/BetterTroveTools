@@ -10,8 +10,10 @@ use regex::Regex;
 use serde_json::{json, Map, Value};
 
 use super::binfab::{extract_strings, BinString, ParsedPrefab};
+use super::cache::Dataset;
+use super::localize::{load_language, Localize, Row, Text};
 use super::prefab_ally::{
-    clean_localized_text, extract_designer_from_blueprint, find_prefabs, infer_mastery_base, load_blueprint_path_map, load_language_map, load_multiplier_file_map,
+    clean_localized_text, extract_designer_from_blueprint, find_prefabs, infer_mastery_base, load_blueprint_path_map, load_multiplier_file_map,
     load_prefabs, parse_item_pet_signature, prefabs_index, require_prefabs_root, resolve_blueprint_catalog_path, resolve_localized_value, GameFiles, LanguageMap, MultiplierMap,
 };
 use crate::py;
@@ -152,13 +154,25 @@ fn movement_flags(parsed: &ParsedPrefab) -> Value {
 }
 
 pub fn build_mounts_dataset(game_path: &Path, locale: &str) -> Result<(Map<String, Value>, Map<String, Value>)> {
+    parse_mounts_dataset(game_path)?.localize(&*load_language(game_path, locale)?)
+}
+
+/// The mounts with their language strings still unresolved.
+pub struct ParsedMounts {
+    game_path: String,
+    rows: Vec<Row>,
+    collection_mount_prefabs: usize,
+    item_mount_prefabs: usize,
+}
+
+pub fn parse_mounts_dataset(game_path: &Path) -> Result<ParsedMounts> {
     let game = &GameFiles::open(game_path);
     let index = prefabs_index(game)?;
     let mount_matches = find_prefabs(&index, MOUNT_PREFIX, None, mount_key_from_prefab_path);
     let item_matches = find_prefabs(&index, ITEM_MOUNT_PREFIX, None, item_mount_key_from_prefab_path);
     let mounts = load_prefabs(&mount_matches, Some(true))?;
     let items = load_prefabs(&item_matches, None)?;
-    let language = load_language_map(game, locale)?;
+    let no_language = LanguageMap::new();
     let blueprints = load_blueprint_path_map(game)?;
     let categories = load_collection_mount_category_map(game)?;
     let multipliers = load_mount_multipliers_map(game)?;
@@ -168,7 +182,7 @@ pub fn build_mounts_dataset(game_path: &Path, locale: &str) -> Result<(Map<Strin
         variants.entry(item.m.key.as_str()).or_default().push(json!({"path": item.m.prefab_path, "signature": parse_item_pet_signature(&item.content)}));
     }
 
-    let mut merged: IndexMap<String, Value> = IndexMap::new();
+    let mut merged: IndexMap<String, Row> = IndexMap::new();
     for item in &mounts {
         let key = &item.m.key;
         let parsed = item.parsed.as_ref().unwrap();
@@ -186,9 +200,12 @@ pub fn build_mounts_dataset(game_path: &Path, locale: &str) -> Result<(Map<Strin
             d if d.is_empty() => "Trove Team".to_string(),
             d => d,
         };
+        // Resolved against no language, these give the fallbacks the binfab itself holds.
+        let name = Text::new(name_key.clone(), resolve_mount_name_value(&parsed.strings, &no_language, &name_key));
+        let desc = Text::new(desc_key.clone(), resolve_mount_description_value(&parsed.strings, &no_language, &desc_key));
         let record = json!({
-            "name": resolve_mount_name_value(&parsed.strings, &language, &name_key),
-            "desc": resolve_mount_description_value(&parsed.strings, &language, &desc_key),
+            "name": "",
+            "desc": "",
             "category": categories.get(key).map(String::as_str).unwrap_or("Unknown"),
             "designer": designer,
             "filename": identifier,
@@ -204,25 +221,36 @@ pub fn build_mounts_dataset(game_path: &Path, locale: &str) -> Result<(Map<Strin
             "name_key": name_key,
             "desc_key": desc_key,
         });
-        merged.insert(key.clone(), record);
+        merged.insert(key.clone(), Row::new(key.clone(), record, name, desc));
     }
     merged.sort_unstable_keys();
-    let merged: Map<String, Value> = merged.into_iter().collect();
+    Ok(ParsedMounts {
+        game_path: py::path_str_simple(game_path),
+        rows: merged.into_values().collect(),
+        collection_mount_prefabs: mount_matches.len(),
+        item_mount_prefabs: item_matches.len(),
+    })
+}
 
-    let count = |f: &dyn Fn(&Value) -> bool| merged.values().filter(|r| f(r)).count();
-    let truthy = |v: &Value| crate::args::truthy(v);
-    let mut manifest = Map::new();
-    manifest.insert("game_path".into(), json!(py::path_str_simple(game_path)));
-    manifest.insert("mount_count".into(), json!(merged.len()));
-    manifest.insert("collection_mount_prefabs".into(), json!(mount_matches.len()));
-    manifest.insert("item_mount_prefabs".into(), json!(item_matches.len()));
-    manifest.insert("decoded_names".into(), json!(count(&|r| truthy(&r["name"]))));
-    manifest.insert("decoded_descriptions".into(), json!(count(&|r| truthy(&r["desc"]))));
-    manifest.insert("decoded_mastery".into(), json!(count(&|r| r["mastery"] != "" && r["mastery"] != "0")));
-    manifest.insert("base_mastery_fallbacks".into(), json!(count(&|r| r["mastery_source"] == "base")));
-    manifest.insert("decoded_blueprints".into(), json!(count(&|r| truthy(&r["blueprint"]))));
-    manifest.insert("decoded_categories".into(), json!(count(&|r| truthy(&r["category"]) && r["category"] != "Unknown")));
-    manifest.insert("with_item_variants".into(), json!(count(&|r| truthy(&r["item_variants"]))));
-    manifest.insert("with_stats".into(), json!(count(&|r| truthy(&r["stats"]))));
-    Ok((merged, manifest))
+impl Localize for ParsedMounts {
+    fn localize(&self, language: &LanguageMap) -> Result<Dataset> {
+        let merged: Map<String, Value> = self.rows.iter().map(|r| (r.id.clone(), Value::Object(r.localize(language)))).collect();
+
+        let count = |f: &dyn Fn(&Value) -> bool| merged.values().filter(|r| f(r)).count();
+        let truthy = |v: &Value| crate::args::truthy(v);
+        let mut manifest = Map::new();
+        manifest.insert("game_path".into(), json!(self.game_path));
+        manifest.insert("mount_count".into(), json!(merged.len()));
+        manifest.insert("collection_mount_prefabs".into(), json!(self.collection_mount_prefabs));
+        manifest.insert("item_mount_prefabs".into(), json!(self.item_mount_prefabs));
+        manifest.insert("decoded_names".into(), json!(count(&|r| truthy(&r["name"]))));
+        manifest.insert("decoded_descriptions".into(), json!(count(&|r| truthy(&r["desc"]))));
+        manifest.insert("decoded_mastery".into(), json!(count(&|r| r["mastery"] != "" && r["mastery"] != "0")));
+        manifest.insert("base_mastery_fallbacks".into(), json!(count(&|r| r["mastery_source"] == "base")));
+        manifest.insert("decoded_blueprints".into(), json!(count(&|r| truthy(&r["blueprint"]))));
+        manifest.insert("decoded_categories".into(), json!(count(&|r| truthy(&r["category"]) && r["category"] != "Unknown")));
+        manifest.insert("with_item_variants".into(), json!(count(&|r| truthy(&r["item_variants"]))));
+        manifest.insert("with_stats".into(), json!(count(&|r| truthy(&r["stats"]))));
+        Ok((merged, manifest))
+    }
 }

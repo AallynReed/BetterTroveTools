@@ -15,6 +15,8 @@ use serde_json::{json, Map, Value};
 
 use super::binfab::{self, parse_binfab_content, ParsedPrefab};
 use super::binfab_reader::{self, parse_collection_table};
+use super::cache::Dataset;
+use super::localize::Localize;
 use crate::py;
 use crate::game::archive::{self, GameIndex, IndexedFile};
 
@@ -695,6 +697,25 @@ pub struct AbilityInfo {
 }
 
 pub fn resolve_ability_prefabs(game: &GameFiles, language: &LanguageMap, ability_paths: &[String]) -> Result<HashMap<String, AbilityInfo>> {
+    Ok(parse_ability_prefabs(game, ability_paths)?.into_iter().map(|(k, v)| (k, v.localize(language))).collect())
+}
+
+impl AbilityInfo {
+    /// This ability with its name and description looked up in `language`.
+    pub fn localize(&self, language: &LanguageMap) -> AbilityInfo {
+        let lookup = |k: &str| language.get(k).cloned().unwrap_or_default();
+        let mut description = lookup(self.description_key.as_deref().unwrap_or(""));
+        if description.is_empty() {
+            if let Some(base) = self.description_key.as_deref().and_then(|k| k.strip_suffix('0')) {
+                description = lookup(base);
+            }
+        }
+        AbilityInfo { name: lookup(self.name_key.as_deref().unwrap_or("")), description, ..self.clone() }
+    }
+}
+
+/// The ability prefabs' keys, with `name` and `description` left empty.
+pub fn parse_ability_prefabs(game: &GameFiles, ability_paths: &[String]) -> Result<HashMap<String, AbilityInfo>> {
     let index = game.index(&["prefabs"])?;
     let wanted: Vec<(String, &String)> = ability_paths.iter().filter(|a| !a.is_empty()).map(|a| (format!("{}.binfab", a), a)).collect();
     let found: Vec<(&String, &String, &IndexedFile)> = wanted.iter().filter_map(|(full, a)| index.find(full).map(|f| (full, *a, f))).collect();
@@ -704,22 +725,15 @@ pub fn resolve_ability_prefabs(game: &GameFiles, language: &LanguageMap, ability
         let strings: Vec<String> = binfab::extract_strings(&content).iter().map(|s| clean_localized_text(&s.text)).collect();
         let name_key = strings.iter().find(|t| t.ends_with("_name") && t.starts_with('$')).cloned();
         let description_key = strings.iter().find(|t| t.contains("_description") && t.starts_with('$')).cloned();
-        let lookup = |k: &str| language.get(k).cloned().unwrap_or_default();
-        let mut description = lookup(description_key.as_deref().unwrap_or(""));
-        if description.is_empty() {
-            if let Some(base) = description_key.as_deref().and_then(|k| k.strip_suffix('0')) {
-                description = lookup(base);
-            }
-        }
         resolved.insert(
             matched.clone(),
             AbilityInfo {
                 path: matched.clone(),
                 prefab_path: full_path.strip_suffix(".binfab").unwrap_or(full_path).to_string(),
-                name: lookup(name_key.as_deref().unwrap_or("")),
+                name: String::new(),
                 name_key,
                 description_key,
-                description,
+                description: String::new(),
             },
         );
     }
@@ -901,6 +915,33 @@ fn best_prefab_record<'a>(items: &[&'a LoadedPrefab]) -> &'a ParsedPrefab {
 }
 
 pub fn build_allies_dataset(game_path: &Path, extract_dir: &Path, locale: &str) -> Result<(Map<String, Value>, Map<String, Value>)> {
+    parse_allies_dataset(game_path, extract_dir)?.localize(&*load_language_map(&GameFiles::open(game_path), locale)?)
+}
+
+/// One ally and the keys its strings come from.
+struct AllyRow {
+    key: String,
+    fields: Map<String, Value>,
+    name_key: String,
+    desc_key: String,
+    ability_paths: Vec<String>,
+}
+
+/// The allies with their language strings still unresolved.
+pub struct ParsedAllies {
+    game_path: String,
+    extract_dir: String,
+    rows: Vec<AllyRow>,
+    abilities: HashMap<String, AbilityInfo>,
+    match_count: usize,
+    extracted_count: usize,
+    decoded_tooltips: usize,
+    ability_path_count: usize,
+    decoded_mastery: usize,
+    decoded_geode_mastery: usize,
+}
+
+pub fn parse_allies_dataset(game_path: &Path, extract_dir: &Path) -> Result<ParsedAllies> {
     let game = &GameFiles::open(game_path);
     let index = prefabs_index(game)?;
     let matches = find_prefabs(&index, PREFAB_PREFIX, Some("_npc.binfab"), ally_key_from_prefab_path);
@@ -909,9 +950,8 @@ pub fn build_allies_dataset(game_path: &Path, extract_dir: &Path, locale: &str) 
         let set: std::collections::BTreeSet<&String> = loaded.iter().flat_map(|p| &p.parsed.as_ref().unwrap().extracted_abilities).collect();
         set.into_iter().cloned().collect()
     };
-    let language = load_language_map(game, locale)?;
     let blueprints = load_blueprint_path_map(game)?;
-    let abilities = resolve_ability_prefabs(game, &language, &ability_paths)?;
+    let abilities = parse_ability_prefabs(game, &ability_paths)?;
     let multipliers = load_multipliers_map(game)?;
     let geode = load_geode_multipliers_map(game)?;
     let categories = load_collection_pet_category_map(game)?;
@@ -922,9 +962,8 @@ pub fn build_allies_dataset(game_path: &Path, extract_dir: &Path, locale: &str) 
     }
     let mut keys: Vec<&str> = by_ally.keys().copied().collect();
     keys.sort_unstable();
-    let lowered = lowered_keys(&language);
 
-    let records: Vec<(bool, Option<Value>)> = keys
+    let records: Vec<(bool, Option<AllyRow>)> = keys
         .par_iter()
         .map(|&ally_key| {
             let items = &by_ally[ally_key];
@@ -941,32 +980,18 @@ pub fn build_allies_dataset(game_path: &Path, extract_dir: &Path, locale: &str) 
             let category = categories.get(ally_key).cloned().unwrap_or_default();
             let filename = items[0].m.prefab_path.strip_suffix(".binfab").unwrap_or(items[0].m.prefab_path).to_string();
             let (name_key, desc_key) = extract_pet_localization_keys(&parsed.strings);
-            let name = resolve_pet_name_value(&language, &lowered, ally_key, &name_key);
-            let desc = resolve_localized_value(&language, &desc_key);
             let ranks: HashSet<&str> = items.iter().map(|i| decode_known_power_rank(&i.content)).filter(|v| !v.is_empty()).collect();
             let powerrank = if ranks.len() == 1 { ranks.into_iter().next().unwrap() } else { "" };
             let mastery = multipliers.get(&filename).map(|r| r.predicted.to_string()).unwrap_or_else(|| "0".into());
             let mastery_geode = geode.get(&filename).map(|r| r.predicted.to_string()).unwrap_or_else(|| "0".into());
-            let mut ability_names = Vec::new();
-            let mut ability_descs = Vec::new();
-            for path in &parsed.extracted_abilities {
-                if let Some(info) = abilities.get(path) {
-                    if !info.name.is_empty() {
-                        ability_names.push(info.name.clone());
-                    }
-                    if !info.description.is_empty() {
-                        ability_descs.push(info.description.clone());
-                    }
-                }
-            }
             let decoded = !parsed.stat_lines.is_empty();
             if category.is_empty() {
                 return (decoded, None);
             }
             let record = json!({
                 "category": category,
-                "name": name,
-                "desc": desc,
+                "name": "",
+                "desc": "",
                 "designer": designer,
                 "filename": filename,
                 "blueprint": blueprint,
@@ -975,38 +1000,72 @@ pub fn build_allies_dataset(game_path: &Path, extract_dir: &Path, locale: &str) 
                 "powerrank": powerrank,
                 "stats": stat_objects_from_lines(&parsed.stat_lines),
                 "ability_paths": parsed.extracted_abilities,
-                "ability_names": ability_names,
-                "abilities": ability_descs,
+                "ability_names": [],
+                "abilities": [],
             });
-            (decoded, Some(record))
+            let Value::Object(fields) = record else { unreachable!() };
+            let row = AllyRow { key: ally_key.to_string(), fields, name_key, desc_key, ability_paths: parsed.extracted_abilities.clone() };
+            (decoded, Some(row))
         })
         .collect();
 
-    let mut merged = Map::new();
-    let mut decoded_count = 0;
-    for (key, (decoded, record)) in keys.iter().zip(records) {
-        decoded_count += decoded as usize;
-        if let Some(r) = record {
-            merged.insert(key.to_string(), r);
-        }
+    let mut rows = Vec::new();
+    let mut decoded_tooltips = 0;
+    for (decoded, record) in records {
+        decoded_tooltips += decoded as usize;
+        rows.extend(record);
     }
-    let count = |f: &dyn Fn(&Value) -> bool| merged.values().filter(|r| f(r)).count();
-    let filename = |r: &Value| r["filename"].as_str().unwrap_or("").to_string();
-    let mut manifest = Map::new();
-    manifest.insert("game_path".into(), json!(py::path_str_simple(game_path)));
-    manifest.insert("match_count".into(), json!(matches.len()));
-    manifest.insert("extracted_count".into(), json!(loaded.len()));
-    manifest.insert("matched_allies".into(), json!(merged.len()));
-    manifest.insert("decoded_tooltips".into(), json!(decoded_count));
-    manifest.insert("extract_dir".into(), json!(py::path_str_simple(extract_dir)));
-    manifest.insert("ability_paths".into(), json!(ability_paths.len()));
-    manifest.insert("resolved_abilities".into(), json!(abilities.values().filter(|a| !a.description.is_empty() || !a.name.is_empty()).count()));
-    manifest.insert("decoded_mastery".into(), json!(count(&|r| multipliers.contains_key(&filename(r)))));
-    manifest.insert("decoded_geode_mastery".into(), json!(count(&|r| geode.contains_key(&filename(r)))));
-    manifest.insert("decoded_names".into(), json!(count(&|r| r["name"] != "")));
-    manifest.insert("decoded_descriptions".into(), json!(count(&|r| r["desc"] != "")));
-    manifest.insert("decoded_powerrank".into(), json!(count(&|r| r["powerrank"] != "")));
-    Ok((merged, manifest))
+    let filename = |r: &AllyRow| r.fields["filename"].as_str().unwrap_or("").to_string();
+    Ok(ParsedAllies {
+        game_path: py::path_str_simple(game_path),
+        extract_dir: py::path_str_simple(extract_dir),
+        decoded_mastery: rows.iter().filter(|r| multipliers.contains_key(&filename(r))).count(),
+        decoded_geode_mastery: rows.iter().filter(|r| geode.contains_key(&filename(r))).count(),
+        rows,
+        abilities,
+        match_count: matches.len(),
+        extracted_count: loaded.len(),
+        decoded_tooltips,
+        ability_path_count: ability_paths.len(),
+    })
+}
+
+impl Localize for ParsedAllies {
+    fn localize(&self, language: &LanguageMap) -> Result<Dataset> {
+        let abilities: HashMap<&String, AbilityInfo> = self.abilities.iter().map(|(k, v)| (k, v.localize(language))).collect();
+        let lowered = lowered_keys(language);
+        let rows: Vec<(String, Value)> = self
+            .rows
+            .par_iter()
+            .map(|r| {
+                let mut fields = r.fields.clone();
+                fields.insert("name".into(), json!(resolve_pet_name_value(language, &lowered, &r.key, &r.name_key)));
+                fields.insert("desc".into(), json!(resolve_localized_value(language, &r.desc_key)));
+                let infos: Vec<&AbilityInfo> = r.ability_paths.iter().filter_map(|p| abilities.get(p)).collect();
+                fields.insert("ability_names".into(), json!(infos.iter().filter(|i| !i.name.is_empty()).map(|i| &i.name).collect::<Vec<_>>()));
+                fields.insert("abilities".into(), json!(infos.iter().filter(|i| !i.description.is_empty()).map(|i| &i.description).collect::<Vec<_>>()));
+                (r.key.clone(), Value::Object(fields))
+            })
+            .collect();
+        let merged: Map<String, Value> = rows.into_iter().collect();
+
+        let count = |f: &dyn Fn(&Value) -> bool| merged.values().filter(|r| f(r)).count();
+        let mut manifest = Map::new();
+        manifest.insert("game_path".into(), json!(self.game_path));
+        manifest.insert("match_count".into(), json!(self.match_count));
+        manifest.insert("extracted_count".into(), json!(self.extracted_count));
+        manifest.insert("matched_allies".into(), json!(merged.len()));
+        manifest.insert("decoded_tooltips".into(), json!(self.decoded_tooltips));
+        manifest.insert("extract_dir".into(), json!(self.extract_dir));
+        manifest.insert("ability_paths".into(), json!(self.ability_path_count));
+        manifest.insert("resolved_abilities".into(), json!(abilities.values().filter(|a| !a.description.is_empty() || !a.name.is_empty()).count()));
+        manifest.insert("decoded_mastery".into(), json!(self.decoded_mastery));
+        manifest.insert("decoded_geode_mastery".into(), json!(self.decoded_geode_mastery));
+        manifest.insert("decoded_names".into(), json!(count(&|r| r["name"] != "")));
+        manifest.insert("decoded_descriptions".into(), json!(count(&|r| r["desc"] != "")));
+        manifest.insert("decoded_powerrank".into(), json!(count(&|r| r["powerrank"] != "")));
+        Ok((merged, manifest))
+    }
 }
 
 #[cfg(test)]
