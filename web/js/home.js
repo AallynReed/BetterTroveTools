@@ -58,6 +58,7 @@ document.addEventListener('home_loaded', () => {
         setup() {
             const t = (str, p) => window.I18nManager && window.I18nManager.t ? window.I18nManager.t(str, p) : str;
             let isDisposed = false;
+            let activityDisabled = false;
             let homeViewAbortController = new AbortController();
             
             const resetHomeAbortController = () => {
@@ -765,6 +766,8 @@ document.addEventListener('home_loaded', () => {
                     activity.error = false;
                 } else {
                     activity.error = true;
+                    // The API answers 404 while Player Activity is switched off: stop asking.
+                    if (/\b404\b/.test(String(response?.error || ''))) activityDisabled = true;
                 }
             };
 
@@ -1210,13 +1213,13 @@ document.addEventListener('home_loaded', () => {
             };
 
             const refreshActivity = () => {
-                if (settings.show_player_activity) {
+                if (settings.show_player_activity && !activityDisabled) {
                     activity.loading = true;
                     activity.error = false;
                     eel.get_player_activity()();
                 } else {
                     activity.loading = false;
-                    activity.error = false;
+                    activity.error = activityDisabled;
                     activity.data = null;
                 }
             };
