@@ -710,12 +710,12 @@ fn emit(stage: &str, fields: Value) {
 
 /// `tempfile.mkdtemp(prefix=...)`.
 fn mkdtemp(prefix: &str) -> Result<PathBuf> {
-    use rand::Rng;
+    use rand::RngExt;
     const CHARS: &[u8] = b"abcdefghijklmnopqrstuvwxyz0123456789_";
     let base = std::env::temp_dir();
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
     for _ in 0..100 {
-        let name: String = (0..8).map(|_| CHARS[rng.gen_range(0..CHARS.len())] as char).collect();
+        let name: String = (0..8).map(|_| CHARS[rng.random_range(0..CHARS.len())] as char).collect();
         let dir = base.join(format!("{}{}", prefix, name));
         match std::fs::create_dir(&dir) {
             Ok(()) => return Ok(dir),

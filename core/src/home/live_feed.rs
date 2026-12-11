@@ -106,8 +106,7 @@ impl LiveFeed {
     }
 
     pub(super) fn connect_once(&self) -> Result<()> {
-        let req = stream_agent()
-            .get(&format!("{}/events/stream", KIWI_API_BASE))
+        let req = http::Request::new(stream_agent(), "GET", &format!("{}/events/stream", KIWI_API_BASE))
             .set("Accept", "text/event-stream")
             .set("User-Agent", "BetterTroveTools");
         let response = super::raise_for_status(http::send(req)?)?;
@@ -128,7 +127,7 @@ impl LiveFeed {
 /// The shared agent has no per-read timeout, which a long-lived stream needs.
 fn stream_agent() -> &'static ureq::Agent {
     static AGENT: OnceLock<ureq::Agent> = OnceLock::new();
-    AGENT.get_or_init(|| ureq::AgentBuilder::new().timeout_connect(Duration::from_secs(10)).timeout_read(READ_TIMEOUT).build())
+    AGENT.get_or_init(|| ureq::Agent::new_with_config(ureq::Agent::config_builder().timeout_connect(Some(Duration::from_secs(10))).timeout_per_read(Some(READ_TIMEOUT)).http_status_as_error(false).build()))
 }
 
 pub fn feed() -> &'static LiveFeed {

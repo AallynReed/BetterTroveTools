@@ -1,7 +1,7 @@
 //! models/trove/gems.py: the simulator's `Gem` and `PartialGem`.
 
-use rand::seq::SliceRandom;
-use rand::Rng;
+use rand::seq::{IndexedRandom, SliceRandom};
+use rand::RngExt;
 use serde_json::{json, Map, Value};
 
 use super::constants::*;
@@ -55,7 +55,7 @@ fn default_id() -> i64 {
 
 impl StatContainer {
     pub fn new(base: Option<f64>) -> Self {
-        StatContainer { base: base.unwrap_or_else(|| rand::thread_rng().gen()), augments: default_augments() }
+        StatContainer { base: base.unwrap_or_else(|| rand::rng().random()), augments: default_augments() }
     }
 
     pub fn increase(&self) -> f64 {
@@ -150,7 +150,7 @@ fn validate_augment(errs: &mut Errors, loc: &str, v: &Value) -> Result<Option<Au
 
 fn validate_container(errs: &mut Errors, loc: &str, v: &Value) -> Result<Option<StatContainer>, Fail> {
     let obj = pyd::model(v, "StatContainer")?;
-    let base = errs.field(obj, loc, "base", Some(|| rand::thread_rng().gen::<f64>()), |_, _, v| pyd::float(v));
+    let base = errs.field(obj, loc, "base", Some(|| rand::rng().random::<f64>()), |_, _, v| pyd::float(v));
     let augments = errs.field(obj, loc, "augments", Some(|| Some(default_augments())), |errs, loc, v| {
         Ok(collect(errs, loc, pyd::list(v)?, validate_augment))
     });
@@ -264,7 +264,7 @@ impl Gem {
         if let Some(k) = kwargs.keys().find(|k| !PARAMS.contains(&k.as_str())) {
             return Err(format!("Gem.create() got an unexpected keyword argument '{k}'"));
         }
-        let rng = &mut rand::thread_rng();
+        let rng = &mut rand::rng();
         let arg = |k: &str| kwargs.get(k).cloned().unwrap_or(Value::Null);
         let pick = |values: &[i64], rng: &mut rand::rngs::ThreadRng| json!(*values.choose(rng).unwrap());
 
@@ -304,7 +304,7 @@ impl Gem {
             let (picked, _) = candidates.partial_shuffle(rng, 3);
             let mut stats: Vec<Stat> = picked.iter().map(|&t| Stat::new(t)).collect();
             if element == GemElement::Cosmic {
-                let stat = &mut stats[rng.gen_range(0..=2)];
+                let stat = &mut stats[rng.random_range(0..=2)];
                 stat.kind = GemStatType::Light;
                 stat.locked = true;
             }
@@ -348,7 +348,7 @@ impl Gem {
                     return Err("'float' object cannot be interpreted as an integer".into());
                 };
                 for _ in 0..n.max(0) {
-                    let index = rng.gen_range(0..=2usize);
+                    let index = rng.random_range(0..=2usize);
                     let c = container()?;
                     stats.get_mut(index).ok_or(INDEX_ERROR)?.containers.push(c);
                 }
@@ -407,7 +407,7 @@ impl Gem {
         if in_use.contains(&GemStatType::MagicDamage) {
             unused.retain(|&s| s != GemStatType::PhysicalDamage);
         }
-        stat.kind = *unused.choose(&mut rand::thread_rng()).ok_or(EMPTY_SEQUENCE)?;
+        stat.kind = *unused.choose(&mut rand::rng()).ok_or(EMPTY_SEQUENCE)?;
         Ok(true)
     }
 
@@ -421,7 +421,7 @@ impl Gem {
         }
         let last = self.stats[i].containers.pop().ok_or(INDEX_ERROR)?;
         let others: Vec<usize> = (0..self.stats.len()).filter(|&j| self.stats[j].kind != kind).collect();
-        let j = *others.choose(&mut rand::thread_rng()).ok_or(EMPTY_SEQUENCE)?;
+        let j = *others.choose(&mut rand::rng()).ok_or(EMPTY_SEQUENCE)?;
         self.stats[j].containers.push(last);
         Ok(true)
     }
@@ -433,7 +433,7 @@ impl Gem {
             return Ok(false);
         }
         if matches!(self.level, 5 | 10 | 15) {
-            let index = rand::thread_rng().gen_range(0..=2usize);
+            let index = rand::rng().random_range(0..=2usize);
             let c = StatContainer::new(self.augment_level());
             self.stats.get_mut(index).ok_or(INDEX_ERROR)?.containers.push(c);
         }

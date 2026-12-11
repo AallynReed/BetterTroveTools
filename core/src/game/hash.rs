@@ -63,10 +63,10 @@ pub fn write_uleb(mut value: u64) -> Vec<u8> {
 
 /// `random_id(k)`: k distinct characters from ascii letters + digits.
 pub fn random_id(k: usize) -> String {
-    use rand::seq::SliceRandom;
+    use rand::seq::IndexedRandom;
     const ALPHABET: &[u8] = b"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
-    let mut rng = rand::thread_rng();
-    ALPHABET.choose_multiple(&mut rng, k.min(ALPHABET.len())).map(|&b| b as char).collect()
+    let mut rng = rand::rng();
+    ALPHABET.sample(&mut rng, k.min(ALPHABET.len())).map(|&b| b as char).collect()
 }
 
 #[cfg(test)]

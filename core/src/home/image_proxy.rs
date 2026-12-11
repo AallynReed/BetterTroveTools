@@ -80,7 +80,7 @@ pub fn resolve_image_url(url: Option<&str>) -> Option<String> {
 fn agent() -> &'static ureq::Agent {
     static AGENT: OnceLock<ureq::Agent> = OnceLock::new();
     AGENT.get_or_init(|| {
-        ureq::AgentBuilder::new().redirects(0).timeout_connect(Duration::from_secs(5)).timeout_read(Duration::from_secs(5)).build()
+        ureq::Agent::new_with_config(ureq::Agent::config_builder().max_redirects(0).timeout_connect(Some(Duration::from_secs(5))).timeout_per_read(Some(Duration::from_secs(5))).http_status_as_error(false).build())
     })
 }
 
@@ -89,8 +89,7 @@ pub fn fetch_image(url: Option<&str>) -> (u16, Vec<u8>, &'static str) {
     let Some(safe_url) = resolve_image_url(url) else {
         return (403, b"Forbidden".to_vec(), "text/plain");
     };
-    let req = agent()
-        .get(&safe_url)
+    let req = http::Request::new(agent(), "GET", &safe_url)
         .set("Referer", "https://www.bilibili.com/")
         .set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36");
     let failed = || (502, b"Image fetch failed".to_vec(), "text/plain");

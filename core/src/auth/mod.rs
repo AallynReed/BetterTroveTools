@@ -185,9 +185,9 @@ impl Reply {
 
 /// `urllib3.encode_multipart_formdata` for the fields then the file.
 fn multipart(fields: &[(&str, String)], file: &Upload) -> (String, Vec<u8>) {
-    use rand::RngCore;
+    use rand::Rng;
     let mut raw = [0u8; 16];
-    rand::thread_rng().fill_bytes(&mut raw);
+    rand::rng().fill_bytes(&mut raw);
     let boundary = hex::encode(raw);
     let param = |name: &str, value: &str| format!("{}=\"{}\"", name, value.replace('\n', "%0A").replace('\r', "%0D").replace('"', "%22"));
     let mut body = Vec::new();

@@ -11,7 +11,7 @@ authors = ["Aallyn Reed"]
 anyhow = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
-parking_lot = "0.12"
+parking_lot = "0.13"
 
 [profile.release]
 opt-level = 3

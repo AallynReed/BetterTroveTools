@@ -11,7 +11,112 @@ use std::time::Duration;
 use anyhow::{anyhow, Result};
 use serde_json::Value;
 
-pub use ureq::{Request, Response};
+/// A request being built. Headers set twice keep the last value, as in ureq 2.
+pub struct Request {
+    agent: &'static ureq::Agent,
+    method: String,
+    url: String,
+    headers: Vec<(String, String)>,
+    query: Vec<(String, String)>,
+    timeout: Option<Duration>,
+}
+
+impl Request {
+    pub fn new(agent: &'static ureq::Agent, method: &str, url: &str) -> Self {
+        Request {
+            agent,
+            method: method.to_ascii_uppercase(),
+            url: url.to_string(),
+            headers: Vec::new(),
+            query: Vec::new(),
+            timeout: None,
+        }
+    }
+
+    pub fn set(mut self, name: &str, value: &str) -> Self {
+        self.headers.retain(|(k, _)| !k.eq_ignore_ascii_case(name));
+        self.headers.push((name.to_string(), value.to_string()));
+        self
+    }
+
+    pub fn query(mut self, name: &str, value: &str) -> Self {
+        self.query.push((name.to_string(), value.to_string()));
+        self
+    }
+
+    /// Overall deadline for the whole call, body included.
+    pub fn timeout(mut self, timeout: Duration) -> Self {
+        self.timeout = Some(timeout);
+        self
+    }
+
+    pub fn method(&self) -> &str {
+        &self.method
+    }
+
+    fn has_header(&self, name: &str) -> bool {
+        self.headers.iter().any(|(k, _)| k.eq_ignore_ascii_case(name))
+    }
+
+    fn run<B: ureq::AsSendBody>(self, body: B) -> Result<Response> {
+        let mut url = self.url;
+        if !self.query.is_empty() {
+            let pairs: Vec<(&str, String)> = self.query.iter().map(|(k, v)| (k.as_str(), v.clone())).collect();
+            url.push(if url.contains('?') { '&' } else { '?' });
+            url.push_str(&urlencode(&pairs));
+        }
+        let mut builder = ureq::http::Request::builder().method(self.method.as_str()).uri(url.as_str());
+        for (k, v) in &self.headers {
+            builder = builder.header(k.as_str(), v.as_str());
+        }
+        let req = self
+            .agent
+            .configure_request(builder.body(body)?)
+            .http_status_as_error(false)
+            .timeout_global(self.timeout)
+            .build();
+        let resp = self.agent.run(req).map_err(|e| anyhow!(e.to_string()))?;
+        Ok(Response::from(resp))
+    }
+}
+
+pub struct Response {
+    status: ureq::http::StatusCode,
+    url: String,
+    headers: ureq::http::HeaderMap,
+    body: ureq::Body,
+}
+
+impl From<ureq::http::Response<ureq::Body>> for Response {
+    fn from(resp: ureq::http::Response<ureq::Body>) -> Self {
+        use ureq::ResponseExt;
+        let url = resp.get_uri().to_string();
+        let (parts, body) = resp.into_parts();
+        Response { status: parts.status, url, headers: parts.headers, body }
+    }
+}
+
+impl Response {
+    pub fn status(&self) -> u16 {
+        self.status.as_u16()
+    }
+
+    pub fn status_text(&self) -> &str {
+        self.status.canonical_reason().unwrap_or("")
+    }
+
+    pub fn get_url(&self) -> &str {
+        &self.url
+    }
+
+    pub fn header(&self, name: &str) -> Option<&str> {
+        self.headers.get(name).and_then(|v| v.to_str().ok())
+    }
+
+    pub fn into_reader(self) -> impl Read + Send + 'static {
+        self.body.into_reader()
+    }
+}
 
 pub fn user_agent() -> &'static str {
     static UA: OnceLock<String> = OnceLock::new();
@@ -22,32 +127,27 @@ pub fn user_agent() -> &'static str {
 pub fn agent() -> &'static ureq::Agent {
     static AGENT: OnceLock<ureq::Agent> = OnceLock::new();
     AGENT.get_or_init(|| {
-        ureq::AgentBuilder::new()
-            .max_idle_connections_per_host(16)
-            .timeout_connect(Duration::from_secs(15))
-            .user_agent(user_agent())
-            .build()
+        ureq::Agent::new_with_config(
+            ureq::Agent::config_builder()
+                .max_idle_connections_per_host(16)
+                .timeout_connect(Some(Duration::from_secs(15)))
+                .user_agent(user_agent())
+                .http_status_as_error(false)
+                .build(),
+        )
     })
 }
 
 pub fn get(url: &str) -> Request {
-    agent().get(url)
+    Request::new(agent(), "GET", url)
 }
 
 pub fn post(url: &str) -> Request {
-    agent().post(url)
+    Request::new(agent(), "POST", url)
 }
 
 pub fn request(method: &str, url: &str) -> Request {
-    agent().request(method, url)
-}
-
-fn unwrap_status(result: std::result::Result<Response, ureq::Error>) -> Result<Response> {
-    match result {
-        Ok(r) => Ok(r),
-        Err(ureq::Error::Status(_, r)) => Ok(r),
-        Err(e) => Err(anyhow!(e.to_string())),
-    }
+    Request::new(agent(), method, url)
 }
 
 /// Sends with no body. Non-2xx statuses are returned, not raised. Like requests, any
@@ -56,7 +156,7 @@ pub fn send(req: Request) -> Result<Response> {
     if sends_empty_length(req.method()) {
         return send_bytes(req, &[]);
     }
-    unwrap_status(req.call())
+    req.run(())
 }
 
 /// requests' `prepare_content_length` for a request without a body.
@@ -65,18 +165,25 @@ fn sends_empty_length(method: &str) -> bool {
 }
 
 /// Sends a JSON body.
-pub fn send_json(req: Request, body: &Value) -> Result<Response> {
-    unwrap_status(req.send_json(body.clone()))
+pub fn send_json(mut req: Request, body: &Value) -> Result<Response> {
+    if !req.has_header("Content-Type") {
+        req = req.set("Content-Type", "application/json; charset=utf-8");
+    }
+    req.run(serde_json::to_vec(body)?)
 }
 
 /// Sends a urlencoded form.
-pub fn send_form(req: Request, form: &[(&str, &str)]) -> Result<Response> {
-    unwrap_status(req.send_form(form))
+pub fn send_form(mut req: Request, form: &[(&str, &str)]) -> Result<Response> {
+    if !req.has_header("Content-Type") {
+        req = req.set("Content-Type", "application/x-www-form-urlencoded");
+    }
+    let pairs: Vec<(&str, String)> = form.iter().map(|(k, v)| (*k, v.to_string())).collect();
+    req.run(urlencode(&pairs))
 }
 
 /// Sends raw bytes.
 pub fn send_bytes(req: Request, body: &[u8]) -> Result<Response> {
-    unwrap_status(req.send_bytes(body))
+    req.run(body)
 }
 
 /// `response.raise_for_status()`, with requests' wording ("404 Client Error: ...").

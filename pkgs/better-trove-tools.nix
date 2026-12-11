@@ -6,6 +6,7 @@
   pkg-config,
   wrapGAppsHook3,
   openssl,
+  aws-lc,
   glib-networking,
   webkitgtk_4_1,
   libayatana-appindicator,
@@ -45,6 +46,7 @@ rustPlatform.buildRustPackage (finalAttrs: {
 
   buildInputs = [
     openssl
+    aws-lc
     glib-networking
     webkitgtk_4_1
     libayatana-appindicator
