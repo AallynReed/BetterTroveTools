@@ -11,7 +11,7 @@ use indexmap::IndexMap;
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 
-use super::hub::{self, with_headers, USER_AGENT};
+use super::hub::{self, with_headers};
 use super::modpacks::{decompile, decompile_meta, download_tpack, install_tpack_bytes, name_from_filename, rebuild, unique_path, Entries};
 use super::{ext, finish, get, guard, or};
 use crate::game::registry::{files_with_suffix, TroveGamePath};
@@ -155,7 +155,7 @@ fn resolve_updates(entries: &Entries) -> (Vec<Update>, bool) {
 
 fn download_release(url: &str, label: &str) -> Option<Vec<u8>> {
     let req = ext(&format!("Downloading {}", label), url);
-    match super::download(url, USER_AGENT, 310, req) {
+    match super::download(url, crate::http::user_agent(), 310, req) {
         Ok((200, data)) => Some(data),
         Ok(_) => None,
         Err(e) => {

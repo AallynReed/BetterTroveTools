@@ -103,10 +103,13 @@
     const capacitorHttp = () => (window.Capacitor && window.Capacitor.Plugins
         && window.Capacitor.Plugins.CapacitorHttp) || null;
 
+    let userAgentPromise = null;
+    const userAgent = () => (userAgentPromise ||= fetchJson('metadata.json', null)
+        .then((meta) => `BetterTroveTools/${(meta && meta.APP_VERSION) || 'Unknown'}`));
     const feedGet = async (url) => {
         const http = capacitorHttp();
         if (http) {
-            const res = await http.get({ url, headers: { 'User-Agent': 'BetterTroveTools/1.0' } });
+            const res = await http.get({ url, headers: { 'User-Agent': await userAgent() } });
             if (res.status < 200 || res.status >= 300) throw new Error(`HTTP ${res.status}`);
             return res.data; // object for JSON, string for XML/RSS
         }

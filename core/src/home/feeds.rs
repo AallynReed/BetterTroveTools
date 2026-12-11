@@ -90,7 +90,7 @@ fn cancel_home_fetches(_: &crate::Args) -> Result<Value> {
 
 /// GET a Kiwi URL with home.py's headers. Non-2xx statuses are errors.
 fn kiwi_get(url: &str, timeout: u64) -> Result<http::Response> {
-    let req = http::get(url).set("User-Agent", "BetterTroveTools/1.0").timeout(Duration::from_secs(timeout));
+    let req = http::get(url).timeout(Duration::from_secs(timeout));
     super::raise_for_status(http::send(req)?)
 }
 
@@ -288,7 +288,7 @@ fn chaos_chest_data() -> Value {
     let fallback = chaos_fallback_times(now_us());
     let url = format!("{}/rotations/chaos-chest", KIWI_API_BASE);
     let req = ctx().external_request("Fetching Chaos Chest Data", &url);
-    let sent = http::get(&url).set("User-Agent", "BetterTroveTools/1.0").timeout(Duration::from_secs(3));
+    let sent = http::get(&url).timeout(Duration::from_secs(3));
     let response = match http::send(sent) {
         Ok(r) => r,
         Err(_) => {

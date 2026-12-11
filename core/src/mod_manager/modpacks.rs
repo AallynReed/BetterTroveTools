@@ -10,7 +10,7 @@ use std::time::Duration;
 use anyhow::Result;
 use serde_json::{json, Value};
 
-use super::hub::{with_headers, USER_AGENT};
+use super::hub::with_headers;
 use super::{ext, finish, get, js, or, spawn, to_int};
 use crate::ctx::Dialog;
 use crate::game::trove_cfg::{mod_key, set_mods_disabled};
@@ -306,7 +306,7 @@ pub(super) fn download_tpack(handle: &Value, slug: &Value, variant: &Value) -> s
         url.push_str(&format!("&variant={}", http::quote_safe(&py::str_of(variant), "/")));
     }
     let req = ext(&format!("Downloading Modpack {}", r), &url);
-    match super::download(&url, USER_AGENT, 610, req) {
+    match super::download(&url, crate::http::user_agent(), 610, req) {
         Ok((200, data)) => Ok(data),
         Ok((status, _)) => Err(format!("Download failed. Status: {}", status)),
         Err(_) => Err("Failed to download the modpack from the hub.".into()),

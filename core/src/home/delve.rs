@@ -145,7 +145,7 @@ fn cached(week_id: i64) -> Option<(f64, Value)> {
 
 /// GET one week. `None` on a 404.
 fn download_week(week_id: i64) -> Result<Option<Value>> {
-    let req = http::get(&rotation_url(&week_id.to_string())).set("User-Agent", "BetterTroveTools/1.0").timeout(Duration::from_secs(15));
+    let req = http::get(&rotation_url(&week_id.to_string())).timeout(Duration::from_secs(15));
     let response = http::send(req)?;
     if response.status() == 404 {
         return Ok(None);

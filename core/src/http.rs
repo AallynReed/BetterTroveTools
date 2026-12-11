@@ -13,8 +13,9 @@ use serde_json::Value;
 
 pub use ureq::{Request, Response};
 
-pub fn user_agent() -> String {
-    format!("BetterTroveTools/{}", crate::app::app_version())
+pub fn user_agent() -> &'static str {
+    static UA: OnceLock<String> = OnceLock::new();
+    UA.get_or_init(|| format!("BetterTroveTools/{}", crate::app::app_version()))
 }
 
 /// The shared agent. Keeps connections alive, so only the first call to a host pays for TLS.
@@ -24,7 +25,7 @@ pub fn agent() -> &'static ureq::Agent {
         ureq::AgentBuilder::new()
             .max_idle_connections_per_host(16)
             .timeout_connect(Duration::from_secs(15))
-            .user_agent(&user_agent())
+            .user_agent(user_agent())
             .build()
     })
 }

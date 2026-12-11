@@ -22,7 +22,6 @@ use crate::{http, Args, Cmd, Dialog, Resp, KIWI_API_BASE};
 
 pub use launcher_cleanup::purge_legacy_launcher_secrets;
 
-const USER_AGENT: &str = "BetterTroveTools/1.0";
 const TIMEOUT: Duration = Duration::from_secs(15);
 /// Release `.tmod`s and banner images can be a few MB.
 const UPLOAD_TIMEOUT: Duration = Duration::from_secs(120);
@@ -249,7 +248,7 @@ fn requote_uri(uri: &str) -> String {
 
 /// One request the way `requests` sent it. `Err` is a transport failure (`RequestException`).
 fn send(method: &str, url: &str, bearer: Option<&str>, body: &Body, timeout: Duration) -> std::result::Result<Reply, String> {
-    let mut req = http::request(method, &requote_uri(url)).set("User-Agent", USER_AGENT).timeout(timeout);
+    let mut req = http::request(method, &requote_uri(url)).set("User-Agent", http::user_agent()).timeout(timeout);
     if let Some(token) = bearer {
         req = req.set("Authorization", &format!("Bearer {}", token));
     }

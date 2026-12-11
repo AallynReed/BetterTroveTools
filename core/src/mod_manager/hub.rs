@@ -20,7 +20,6 @@ use crate::py::{self, display};
 use crate::modfile::TroveMod;
 use crate::{Args, Resp, KIWI_API_BASE};
 
-pub(super) const USER_AGENT: &str = "BetterTroveTools/1.0";
 const ITEMS_PER_PAGE: i64 = 24;
 const VALID_SORTS: [&str; 6] = ["popular", "downloads", "stars", "recent", "new", "title"];
 const MOD_PAGE_BASE: &str = "https://trove.aallyn.net/mods";
@@ -43,7 +42,7 @@ fn install_cache_pop(game: &str) {
 }
 
 pub(super) fn with_headers(req: http::Request) -> http::Request {
-    req.set("User-Agent", USER_AGENT).set("Accept", "application/json")
+    req.set("User-Agent", crate::http::user_agent()).set("Accept", "application/json")
 }
 
 /// `published_at`: ISO-8601 UTC strings, so string order is chronological.
@@ -595,7 +594,7 @@ fn do_install(game: &Value, r: &Value, branch: &Value) -> Result<(bool, Option<S
     let url = py::str_of(get(&release, "download_url"));
     let label = format!("Downloading Mod {}", py::str_of(or(get(&detail, "title"), r)));
     let req = ext(&label, &url);
-    let Ok((status, data)) = super::download(&url, USER_AGENT, 310, req) else { return fail("Failed to download the mod file from the hub.") };
+    let Ok((status, data)) = super::download(&url, crate::http::user_agent(), 310, req) else { return fail("Failed to download the mod file from the hub.") };
     if status != 200 {
         return Ok((false, Some(format!("Download failed. Status: {}", status)), Value::Null));
     }
@@ -770,7 +769,7 @@ pub(super) fn delete_mods_hub_installed_mod(a: &Args) -> Result<Value> {
 
 pub(super) fn get_mods_hub_categories(_: &Args) -> Result<Value> {
     let url = format!("{}/mods/categories", KIWI_API_BASE);
-    let data = super::cached_api(&url, "mods_hub_categories.json", 3600.0, "Fetching Mods Hub Categories", &[("User-Agent", USER_AGENT), ("Accept", "application/json")], Value::Null)?;
+    let data = super::cached_api(&url, "mods_hub_categories.json", 3600.0, "Fetching Mods Hub Categories", &[("User-Agent", crate::http::user_agent()), ("Accept", "application/json")], Value::Null)?;
     let categories = if data.is_object() { or(get(&data, "categories"), &json!([])).clone() } else { json!([]) };
     Ok(Resp::ok(json!({ "categories": categories })).with("categories", categories).into())
 }
