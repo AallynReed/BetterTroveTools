@@ -57,6 +57,15 @@ pub fn any_text(v: &Value, f: &dyn Fn(&str) -> bool) -> bool {
     }
 }
 
+/// Text a prefab shows: a `$` language key, or literal text (`@` marks it as such).
+pub fn shown(s: &str) -> Text {
+    if s.starts_with('$') {
+        Text::new(s, "")
+    } else {
+        Text::new("", s.trim_start_matches('@').trim())
+    }
+}
+
 /// What the codexes show for a prefab: from its `item` and `blueprintrender` components.
 #[derive(Debug, Clone, Default)]
 pub struct Meta {
@@ -91,10 +100,10 @@ pub fn meta(path: &str, prefab: &Value, blueprints: &BlueprintMap) -> Meta {
             unlocks.push(name.to_string());
         }
     }
-    let designer = designer(&[&resolved, &raw], &unlocks, blueprints);
+    let designer = designer(&[&raw, &resolved], &unlocks, blueprints);
     Meta {
         name: Text::new(key(name), fallback),
-        desc: Text::new(key(desc), ""),
+        desc: shown(desc),
         blueprint: resolved,
         blueprint_found: !found.is_empty(),
         designer,
