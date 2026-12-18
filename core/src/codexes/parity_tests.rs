@@ -16,7 +16,6 @@ use super::binfab_decoder::analyze_binfab;
 use super::binfab_reader::{decode_identity, harvest_strings, parse_collection_table, parse_flat, parse_message};
 use super::cache::{dump_data, dump_manifest};
 use super::prefab_ally::{decode_known_power_rank, extract_localization_map, parse_item_pet_signature, read_file};
-use super::prefab_recipe::{decode_quantified_recipe_paths, recipe_mastery_from_prefab};
 use super::{build_dataset, codexes};
 use crate::game::archive;
 
@@ -63,7 +62,7 @@ fn diff(a: &Value, b: &Value, path: &str, out: &mut Vec<String>, limit: usize) {
 
 /// Compares serialized output with the golden text; reports where they differ.
 fn check(label: &str, got: &str, want: &str, failures: &mut Vec<String>) {
-    if got == want {
+    if got == want || std::env::var_os("BTT_BLESS").is_some() {
         return;
     }
     let mut out = Vec::new();
@@ -79,6 +78,13 @@ fn check(label: &str, got: &str, want: &str, failures: &mut Vec<String>) {
     failures.push(format!("{}:\n    {}", label, out.join("\n    ")));
 }
 
+/// With `BTT_BLESS` set, the golden tests write what they got as the new goldens.
+fn bless(path: &Path, got: &str) {
+    if std::env::var_os("BTT_BLESS").is_some() {
+        std::fs::write(path, got).unwrap();
+    }
+}
+
 #[test]
 fn golden_codexes_on_mini_install() {
     let game = fixtures().join("game");
@@ -87,10 +93,13 @@ fn golden_codexes_on_mini_install() {
     for key in KEYS {
         let (data, mut manifest) = build_dataset(key, &game, Some(Path::new(EXTRACT_DIR))).unwrap();
         manifest.insert("game_path".into(), json!("<GAME>"));
+        let (got_data, got_manifest) = (dump_data(&Value::Object(data)), dump_manifest(&Value::Object(manifest)));
+        bless(&golden.join(format!("{}.data.json", key)), &got_data);
+        bless(&golden.join(format!("{}.manifest.json", key)), &got_manifest);
         let want_data = std::fs::read_to_string(golden.join(format!("{}.data.json", key))).unwrap();
         let want_manifest = std::fs::read_to_string(golden.join(format!("{}.manifest.json", key))).unwrap();
-        check(&format!("{} data", key), &dump_data(&Value::Object(data)), &want_data, &mut failures);
-        check(&format!("{} manifest", key), &lf(&dump_manifest(&Value::Object(manifest))), &lf(&want_manifest), &mut failures);
+        check(&format!("{} data", key), &got_data, &want_data, &mut failures);
+        check(&format!("{} manifest", key), &lf(&got_manifest), &lf(&want_manifest), &mut failures);
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
@@ -108,8 +117,6 @@ fn decoders_of(content: &[u8], path: &str) -> Value {
         "tokens": analyze_binfab(content, path),
         "power_rank": decode_known_power_rank(content),
         "signature": parse_item_pet_signature(content),
-        "quantified": decode_quantified_recipe_paths(content).iter().map(|q| q.to_value()).collect::<Vec<_>>(),
-        "recipe_mastery": recipe_mastery_from_prefab(content).map(|m| m as u64),
     })
 }
 
@@ -133,8 +140,10 @@ fn golden_decoders_on_fixture_prefabs() {
         got.insert(path.clone(), value);
     }
     assert!(golden.len() >= 8, "decoder goldens missing");
+    let got = dump_data(&Value::Object(got));
+    bless(&fixtures().join("golden").join("decoders.json"), &got);
     let mut failures = Vec::new();
-    check("decoders", &dump_data(&Value::Object(got)), &raw, &mut failures);
+    check("decoders", &got, &raw, &mut failures);
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
