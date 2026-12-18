@@ -1,28 +1,20 @@
-//! models/trove/prefab_mount.py: the Mount Codex.
+//! The Mount Codex.
 
 use std::collections::HashMap;
 use std::path::Path;
-use std::sync::LazyLock;
 
 use anyhow::Result;
-use indexmap::IndexMap;
-use regex::Regex;
 use serde_json::{json, Map, Value};
 
-use super::binfab::{extract_strings, BinString, ParsedPrefab};
 use super::cache::Dataset;
-use super::localize::{load_language, Localize, Row, Text};
-use super::prefab_ally::{
-    clean_localized_text, extract_designer_from_blueprint, find_prefabs, infer_mastery_base, load_blueprint_path_map, load_multipliers_map,
-    load_prefabs, parse_item_pet_signature, prefabs_index, require_prefabs_root, resolve_blueprint_catalog_path, resolve_localized_value, GameFiles, LanguageMap, MultiplierMap,
-};
+use super::localize::{load_language, Localize, Row};
+use super::prefab;
+use super::prefab_ally::{find_prefabs, infer_mastery_base, load_blueprint_path_map, load_multipliers_map, prefabs_index, GameFiles, LanguageMap, MultiplierMap};
+use super::stats::Mod;
 use crate::py;
 
 pub const MOUNT_PREFIX: &str = "collections/mount/";
 pub const ITEM_MOUNT_PREFIX: &str = "item/mount/";
-
-static NAME_KEY_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(\$prefabs_[A-Za-z0-9_]+(?:_item)?_name)").unwrap());
-static DESC_KEY_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(\$prefabs_[A-Za-z0-9_]+(?:_description|_desc))").unwrap());
 
 pub fn mount_key_from_prefab_path(prefab_path: &str) -> String {
     let normalized = prefab_path.replace('\\', "/");
@@ -30,31 +22,12 @@ pub fn mount_key_from_prefab_path(prefab_path: &str) -> String {
     py::stem_any_sep(rest).to_string()
 }
 
-pub fn item_mount_key_from_prefab_path(prefab_path: &str) -> String {
-    let key = mount_key_from_prefab_path(prefab_path);
-    for suffix in ["_notrade", "_trade"] {
-        if let Some(k) = key.strip_suffix(suffix) {
-            return k.to_string();
-        }
-    }
-    key
-}
-
 /// Mount stem to its `collection_mount.binfab` category.
 pub fn load_collection_mount_category_map(game: &GameFiles) -> Result<HashMap<String, String>> {
-    require_prefabs_root(game.path())?;
     let mut out = HashMap::new();
-    let Some(content) = game.read_prefab("collections/collection_mount.binfab")? else { return Ok(out) };
-    let strings: Vec<String> = extract_strings(&content).into_iter().map(|s| s.text).collect();
-    let mut current = String::new();
-    for (i, text) in strings.iter().enumerate() {
-        if strings.get(i + 1).is_some_and(|n| n.starts_with("$CollectionName_")) {
-            current = text.clone();
-            continue;
-        }
-        let normalized = text.trim_start_matches('$');
-        if normalized.starts_with(MOUNT_PREFIX) && !current.is_empty() {
-            out.insert(py::stem_any_sep(normalized).to_string(), current.clone());
+    for category in prefab::collection(game, "mount")? {
+        for member in &category.members {
+            out.insert(py::stem_any_sep(&member.replace('\\', "/")).to_string(), category.name.clone());
         }
     }
     Ok(out)
@@ -66,91 +39,29 @@ pub fn load_mount_multipliers_map(game: &GameFiles) -> Result<MultiplierMap> {
     Ok(rows)
 }
 
-pub fn extract_mount_localization_keys(strings: &[BinString]) -> (String, String) {
-    let mut name_key = String::new();
-    let mut desc_key = String::new();
-    for item in strings {
-        if name_key.is_empty() {
-            if let Some(c) = NAME_KEY_RE.captures(&item.text) {
-                name_key = clean_localized_text(&c[1]);
-            }
-        }
-        if desc_key.is_empty() {
-            if let Some(c) = DESC_KEY_RE.captures(&item.text) {
-                desc_key = clean_localized_text(&c[1]);
-            }
-        }
-        if !name_key.is_empty() && !desc_key.is_empty() {
-            break;
-        }
+/// The heading a movement type's stats show under.
+fn movement_heading(movement: &str) -> &str {
+    match movement {
+        "Boat" => "Boat/Ship",
+        "Cart" => "Mag Rider",
+        other => other,
     }
-    (name_key, desc_key)
 }
 
-pub fn resolve_mount_name_value(strings: &[BinString], language: &LanguageMap, name_key: &str) -> String {
-    let name = resolve_localized_value(language, name_key);
-    if !name.is_empty() {
-        return name;
-    }
-    for item in strings {
-        let text = &item.text;
-        if text.starts_with('$') || text.contains("Pets and MountsX") {
-            continue;
-        }
-        if text.contains('(') && text.chars().count() < 80 {
-            return py::strip(&text.replace('(', "")).to_string();
-        }
-    }
-    String::new()
-}
-
-pub fn resolve_mount_description_value(strings: &[BinString], language: &LanguageMap, desc_key: &str) -> String {
-    let desc = resolve_localized_value(language, desc_key);
-    if !desc.is_empty() {
-        return desc;
-    }
-    for item in strings {
-        let text = &item.text;
-        if text.starts_with('$') {
-            continue;
-        }
-        if let Some(rest) = text.strip_prefix("Pets and MountsX") {
-            if !text.contains('$') {
-                return py::strip(rest.trim_end_matches('h')).to_string();
-            }
-        }
-    }
-    String::new()
-}
-
-pub fn choose_mount_blueprint(parsed: &ParsedPrefab) -> String {
-    let mut candidates: Vec<String> = parsed
-        .strings
-        .iter()
-        .filter(|e| {
-            let l = e.text.to_lowercase();
-            l.contains("_ui") && (l.ends_with(".blueprint") || l.contains("/mounts/") || l.starts_with("c_mt_"))
-        })
-        .map(|e| e.text.clone())
-        .collect();
-    if candidates.is_empty() {
-        return parsed.blueprint.clone().unwrap_or_default();
-    }
-    candidates.sort_by_key(|v| (!v.to_lowercase().contains(".blueprint"), v.chars().count()));
-    candidates.swap_remove(0)
-}
-
-fn movement_flags(parsed: &ParsedPrefab) -> Value {
-    let (mut ground, mut wing, mut glide) = (Value::Null, Value::Null, Value::Null);
-    for e in &parsed.strings {
-        match e.text.to_lowercase().as_str() {
-            "ground_movespeedf" => ground = json!(1.0),
-            "wing_movespeedf" => wing = json!(1.0),
-            "glide_movespeedf" => glide = json!(1.0),
-            _ => {}
-        }
-    }
-    json!({"ground": ground, "wing": wing, "glide": glide})
+fn mount_stat(m: &Mod, component_type: &str) -> Value {
+    let (display_value, is_percent) = m.display_value();
+    let shown = super::stats::format_stat_display(display_value, is_percent);
+    json!({
+        "source": m.name,
+        "stat": m.stat_name(),
+        "label": super::stats::stat_label(&m.stat_name()),
+        "value": m.change,
+        "display_value": display_value,
+        "is_percent": is_percent,
+        "value_display": shown,
+        "display": shown,
+        "component_type": component_type,
+    })
 }
 
 pub fn build_mounts_dataset(game_path: &Path, locale: &str) -> Result<(Map<String, Value>, Map<String, Value>)> {
@@ -163,32 +74,47 @@ pub struct ParsedMounts {
     rows: Vec<Row>,
     collection_mount_prefabs: usize,
     item_mount_prefabs: usize,
+    parse_failures: Vec<String>,
+    unread_mods: Vec<String>,
 }
 
 pub fn parse_mounts_dataset(game_path: &Path) -> Result<ParsedMounts> {
     let game = &GameFiles::open(game_path);
     let index = prefabs_index(game)?;
-    let mount_matches = find_prefabs(&index, MOUNT_PREFIX, None, mount_key_from_prefab_path);
-    let item_matches = find_prefabs(&index, ITEM_MOUNT_PREFIX, None, item_mount_key_from_prefab_path);
-    let mounts = load_prefabs(&mount_matches, Some(true))?;
-    let items = load_prefabs(&item_matches, None)?;
-    let no_language = LanguageMap::new();
+    let mut mount_matches = find_prefabs(&index, MOUNT_PREFIX, None, mount_key_from_prefab_path);
+    mount_matches.sort_by(|a, b| a.key.cmp(&b.key));
+    let item_matches = find_prefabs(&index, ITEM_MOUNT_PREFIX, None, mount_key_from_prefab_path);
+    let mounts = prefab::read_many(&mount_matches.iter().map(|m| m.file).collect::<Vec<_>>())?;
+    let items = prefab::read_many(&item_matches.iter().map(|m| m.file).collect::<Vec<_>>())?;
     let blueprints = load_blueprint_path_map(game)?;
     let categories = load_collection_mount_category_map(game)?;
     let multipliers = load_mount_multipliers_map(game)?;
+    let mut parse_failures = Vec::new();
+    let mut unread_mods = Vec::new();
 
-    let mut variants: HashMap<&str, Vec<Value>> = HashMap::new();
-    for item in &items {
-        variants.entry(item.m.key.as_str()).or_default().push(json!({"path": item.m.prefab_path, "signature": parse_item_pet_signature(&item.content)}));
+    // The items that unlock each mount.
+    let mut variants: HashMap<String, Vec<Value>> = HashMap::new();
+    for (m, p) in item_matches.iter().zip(&items) {
+        let Some(p) = p else {
+            parse_failures.push(m.prefab_path.to_string());
+            continue;
+        };
+        for c in prefab::component(p, "collectionconsumable").map_or(&[][..], |c| prefab::list(&c["collectables"])) {
+            if c["type"] == "Mount" {
+                variants.entry(mount_key_from_prefab_path(prefab::text(&c["name"])).to_lowercase()).or_default().push(json!({"path": m.prefab_path}));
+            }
+        }
     }
 
-    let mut merged: IndexMap<String, Row> = IndexMap::new();
-    for item in &mounts {
-        let key = &item.m.key;
-        let parsed = item.parsed.as_ref().unwrap();
-        let (name_key, desc_key) = extract_mount_localization_keys(&parsed.strings);
-        let blueprint = resolve_blueprint_catalog_path(&choose_mount_blueprint(parsed), &blueprints);
-        let identifier = format!("collections/mount/{}", key);
+    let mut rows = Vec::new();
+    for (m, p) in mount_matches.iter().zip(&mounts) {
+        let Some(p) = p else {
+            parse_failures.push(m.prefab_path.to_string());
+            continue;
+        };
+        let key = &m.key;
+        let identifier = m.prefab_path.strip_suffix(".binfab").unwrap_or(m.prefab_path).to_string();
+        let meta = prefab::meta(&identifier, p, &blueprints);
         let row = multipliers.get(&identifier);
         let (base_identifier, base) = infer_mastery_base(&identifier);
         let source = match row {
@@ -196,39 +122,69 @@ pub fn parse_mounts_dataset(game_path: &Path) -> Result<ParsedMounts> {
             None if base_identifier.starts_with(MOUNT_PREFIX) => "base",
             None => "unknown",
         };
-        let designer = match extract_designer_from_blueprint(&blueprint) {
-            d if d.is_empty() => "Trove Team".to_string(),
-            d => d,
+
+        let mut stats = Vec::new();
+        let (mut ground, mut wing, mut glide) = (Value::Null, Value::Null, Value::Null);
+        let mut read = |v: &Value, heading: &str, stats: &mut Vec<Value>| -> Option<(String, String)> {
+            let Some(stat) = Mod::read(v) else {
+                unread_mods.push(identifier.clone());
+                return None;
+            };
+            stats.push(mount_stat(&stat, heading));
+            Some((stat.stat.to_string(), stat.kind.to_string()))
         };
-        // Resolved against no language, these give the fallbacks the binfab itself holds.
-        let name = Text::new(name_key.clone(), resolve_mount_name_value(&parsed.strings, &no_language, &name_key));
-        let desc = Text::new(desc_key.clone(), resolve_mount_description_value(&parsed.strings, &no_language, &desc_key));
+        let interactable = prefab::component(p, "mountInteractable");
+        for group in interactable.map_or(&[][..], |c| prefab::list(&c["movementMods"])) {
+            let movement = prefab::text(&group["movementType"]);
+            for v in prefab::list(&group["mods"]) {
+                let Some((stat, _)) = read(v, movement_heading(movement), &mut stats) else { continue };
+                match (movement, stat.as_str()) {
+                    ("Mount", "MovementSpeed") => ground = json!(1.0),
+                    ("Wings", "MovementSpeed") => wing = json!(1.0),
+                    ("Wings", "Glide") => glide = json!(1.0),
+                    _ => {}
+                }
+            }
+        }
+        for v in prefab::component(p, "collectablemods").map_or(&[][..], |c| prefab::list(&c["mods"])) {
+            read(v, "Stat Stats", &mut stats);
+        }
+
+        let mut ability_paths: Vec<&str> = Vec::new();
+        let effects = interactable.map_or(&[][..], |c| prefab::list(&c["mountedEffects"])).iter().map(prefab::text);
+        let accessories = interactable.map_or(&[][..], |c| prefab::list(&c["accessories"])).iter().map(|a| prefab::text(&a["autoEquipPrefab"]));
+        for a in effects.chain(accessories) {
+            if !a.is_empty() && !ability_paths.contains(&a) {
+                ability_paths.push(a);
+            }
+        }
+
         let record = json!({
             "name": "",
             "desc": "",
             "category": categories.get(key).map(String::as_str).unwrap_or("Unknown"),
-            "designer": designer,
+            "designer": meta.designer,
             "filename": identifier,
-            "blueprint": blueprint,
+            "blueprint": meta.blueprint,
             "mastery": row.map_or(base, |r| r.predicted).to_string(),
             "mastery_base": base.to_string(),
             "mastery_source": source,
-            "stats": parsed.extracted_stats.iter().map(|s| s.to_value()).collect::<Vec<_>>(),
-            "tooltip": parsed.tooltip.replacen("<p>Ally</p>", "<p>Mount</p>", 1),
-            "ability_paths": parsed.extracted_abilities,
-            "movement_flags": movement_flags(parsed),
-            "item_variants": variants.get(key.as_str()).cloned().unwrap_or_default(),
-            "name_key": name_key,
-            "desc_key": desc_key,
+            "stats": stats,
+            "ability_paths": ability_paths,
+            "movement_flags": {"ground": ground, "wing": wing, "glide": glide},
+            "item_variants": variants.get(&key.to_lowercase()).cloned().unwrap_or_default(),
+            "name_key": meta.name.key,
+            "desc_key": meta.desc.key,
         });
-        merged.insert(key.clone(), Row::new(key.clone(), record, name, desc));
+        rows.push(Row::new(key.clone(), record, meta.name, meta.desc));
     }
-    merged.sort_unstable_keys();
     Ok(ParsedMounts {
         game_path: py::path_str_simple(game_path),
-        rows: merged.into_values().collect(),
+        rows,
         collection_mount_prefabs: mount_matches.len(),
         item_mount_prefabs: item_matches.len(),
+        parse_failures,
+        unread_mods,
     })
 }
 
@@ -251,6 +207,8 @@ impl Localize for ParsedMounts {
         manifest.insert("decoded_categories".into(), json!(count(&|r| truthy(&r["category"]) && r["category"] != "Unknown")));
         manifest.insert("with_item_variants".into(), json!(count(&|r| truthy(&r["item_variants"]))));
         manifest.insert("with_stats".into(), json!(count(&|r| truthy(&r["stats"]))));
+        manifest.insert("parse_failures".into(), json!(self.parse_failures));
+        manifest.insert("unread_mods".into(), json!(self.unread_mods));
         Ok((merged, manifest))
     }
 }

@@ -7,8 +7,10 @@
   "decoded_descriptions": 16,
   "decoded_mastery": 14,
   "base_mastery_fallbacks": 9,
-  "decoded_blueprints": 12,
+  "decoded_blueprints": 16,
   "decoded_categories": 16,
   "with_item_variants": 8,
-  "with_stats": 16
+  "with_stats": 16,
+  "parse_failures": [],
+  "unread_mods": []
 }
