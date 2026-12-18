@@ -17,7 +17,8 @@
   ],
   "group_count": 12,
   "decoded_names": 12,
-  "decoded_descriptions": 1,
+  "decoded_descriptions": 2,
   "with_mastery": 12,
-  "total_mastery": 320
+  "total_mastery": 320,
+  "parse_failures": []
 }
