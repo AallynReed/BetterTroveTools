@@ -2,9 +2,6 @@
 //! decoders they are built on (models/trove/prefab_*.py, utils/prefab_binfab.py,
 //! utils/binfab_reader.py, utils/binfab_decoder.py).
 
-pub mod binfab;
-pub mod binfab_decoder;
-pub mod binfab_reader;
 pub mod cache;
 pub mod localize;
 pub mod prefab;

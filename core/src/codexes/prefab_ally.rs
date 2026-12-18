@@ -13,8 +13,6 @@ use rayon::prelude::*;
 use regex::Regex;
 use serde_json::{json, Map, Value};
 
-use super::binfab::{parse_binfab_content, ParsedPrefab};
-use super::binfab_reader;
 use super::prefab;
 use super::cache::Dataset;
 use super::localize::{Localize, Text};
@@ -23,7 +21,6 @@ use crate::py;
 use crate::game::archive::{self, GameIndex, IndexedFile};
 
 pub const PREFAB_PREFIX: &str = "collections/pet/";
-pub const ITEM_PET_PREFIX: &str = "item/pet/";
 pub const MULTIPLIER_FILE: &str = "meta/multipliers.binfab";
 pub const GEODE_MULTIPLIER_FILE: &str = "meta/geode_multipliers.binfab";
 
@@ -197,24 +194,6 @@ pub fn ally_key_from_prefab_path(prefab_path: &str) -> String {
         return "tentacle_bobblepod".into();
     }
     key.to_string()
-}
-
-pub fn item_ally_key_from_prefab_path(prefab_path: &str) -> String {
-    let key = ally_key_from_prefab_path(prefab_path);
-    for suffix in ["_notrade", "_trade"] {
-        if let Some(k) = key.strip_suffix(suffix) {
-            return k.to_string();
-        }
-    }
-    key
-}
-
-pub fn ally_family_key(ally_key: &str) -> String {
-    let parts: Vec<&str> = ally_key.split('_').collect();
-    if parts.len() >= 2 {
-        return parts[..2].join("_");
-    }
-    ally_key.to_string()
 }
 
 /// The collection a mastery identifier belongs to and its base mastery.
@@ -578,76 +557,6 @@ pub fn parse_ability_prefabs(game: &GameFiles, ability_paths: &[String]) -> Resu
     Ok((out, failures))
 }
 
-/// The `47 20 <mode> 1E 62 <lookup> 18 <len>` header of a pet/mount item prefab.
-pub fn parse_item_pet_signature(content: &[u8]) -> Value {
-    let n = content.len();
-    let read = |mut pos: usize| -> (u128, usize) {
-        let (mut value, mut shift) = (0u128, 0u32);
-        while pos < n {
-            let byte = content[pos];
-            if shift < 128 {
-                value |= ((byte & 0x7F) as u128) << shift;
-            }
-            pos += 1;
-            if byte & 0x80 == 0 {
-                break;
-            }
-            shift += 7;
-        }
-        (value, pos)
-    };
-    for pos in 0..n.saturating_sub(8).min(96) {
-        if content[pos] != 0x47 || content[pos + 1] != 0x20 || content[pos + 3] != 0x1E || content[pos + 4] != 0x62 {
-            continue;
-        }
-        let (lookup_id, read_pos) = read(pos + 5);
-        if read_pos >= n || content[read_pos] != 0x18 {
-            continue;
-        }
-        let (string_len, _) = read(read_pos + 1);
-        return json!({
-            "mode": content[pos + 2],
-            "lookup_id": binfab_reader::int_value(lookup_id as i128),
-            "string_len": binfab_reader::int_value(string_len as i128),
-            "content_size": n,
-        });
-    }
-    json!({})
-}
-
-const PR_SPECIAL_30: &[u8] = b"\x2E\x00\x08\x30\x00\x40\x01\x1E\xE2\x05";
-
-/// Power Rank: the `<0x30 varint tier> <0x40 0x01>` component, by tier.
-pub fn decode_known_power_rank(content: &[u8]) -> &'static str {
-    if py::contains(content, PR_SPECIAL_30) {
-        return "30";
-    }
-    let n = content.len();
-    let mut i = 0;
-    while i + 2 < n {
-        if content[i] != 0x30 {
-            i += 1;
-            continue;
-        }
-        let Ok((value, j)) = binfab_reader::read_uleb(content, i + 1) else {
-            i += 1;
-            continue;
-        };
-        if j + 1 < n && content[j] == 0x40 && content[j + 1] == 0x01 {
-            return match value {
-                0 => "0",
-                600 | 620 => "50",
-                800 => "5",
-                802 => "20",
-                804 => "75",
-                _ => "",
-            };
-        }
-        i = j;
-    }
-    ""
-}
-
 // --- Ally Codex ----------------------------------------------------------------------
 
 /// A pet/mount/memento prefab picked out of the index.
@@ -675,38 +584,6 @@ pub fn find_prefabs<'a>(index: &'a GameIndex, prefix: &str, exclude_suffix: Opti
         })
         .map(|f| PrefabMatch { file: f, prefab_path: &f.full_path, key: key_of(&f.full_path) })
         .collect()
-}
-
-/// The Python loaders' order: grouped by `(index, archive)` in first-seen order.
-pub fn grouped_order(matches: &[PrefabMatch]) -> Vec<usize> {
-    let mut groups: IndexMap<(&Path, u32), Vec<usize>> = IndexMap::new();
-    for (i, m) in matches.iter().enumerate() {
-        groups.entry((m.file.tfi_path.as_path(), m.file.entry.archive_index)).or_default().push(i);
-    }
-    groups.into_values().flatten().collect()
-}
-
-/// A loaded prefab: its match, bytes, and (when parsed) the stat parse.
-pub struct LoadedPrefab<'a> {
-    pub m: &'a PrefabMatch<'a>,
-    pub content: Blob,
-    pub parsed: Option<ParsedPrefab>,
-}
-
-/// Reads `matches` in the loaders' order; `parse` says whether (and how) to stat-parse.
-pub fn load_prefabs<'a>(matches: &'a [PrefabMatch<'a>], parse: Option<bool>) -> Result<Vec<LoadedPrefab<'a>>> {
-    let order = grouped_order(matches);
-    let files: Vec<&IndexedFile> = order.iter().map(|&i| matches[i].file).collect();
-    let blobs = read_files(&files)?;
-    Ok(order
-        .par_iter()
-        .zip(blobs)
-        .map(|(&i, content)| {
-            let m = &matches[i];
-            let parsed = parse.map(|fallbacks| parse_binfab_content(&content, m.prefab_path, fallbacks));
-            LoadedPrefab { m, content, parsed }
-        })
-        .collect())
 }
 
 /// The prefabs index, which must exist (the `find_*_prefabs` scans run over it).
@@ -923,3 +800,4 @@ mod tests {
         assert_eq!(extract_designer_from_blueprint("a/c_c_pet[Bob].blueprint"), "Bob");
     }
 }
+

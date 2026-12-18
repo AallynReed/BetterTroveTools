@@ -1,6 +1,5 @@
-//! Parity with the Python codexes: golden outputs on the mini install under
-//! core/tests/fixtures/codexes (tools/parity/codexes.py fixtures), plus `#[ignore]`d
-//! runs against a real install.
+//! Golden codex outputs on the mini install under core/tests/fixtures/codexes, plus
+//! `#[ignore]`d runs against a real install. `BTT_BLESS=1` rewrites the goldens.
 //!
 //! Full install, one codex per process for cold timings:
 //!     BTT_PARITY_OUT=<dir> BTT_PARITY_PY=<python build dir> BTT_PARITY_KEYS=allies \
@@ -11,13 +10,8 @@ use std::time::Instant;
 
 use serde_json::{json, Map, Value};
 
-use super::binfab::parse_binfab_content;
-use super::binfab_decoder::analyze_binfab;
-use super::binfab_reader::{decode_identity, harvest_strings, parse_collection_table, parse_flat, parse_message};
 use super::cache::{dump_data, dump_manifest};
-use super::prefab_ally::{decode_known_power_rank, extract_localization_map, parse_item_pet_signature, read_file};
 use super::{build_dataset, codexes};
-use crate::game::archive;
 
 const KEYS: [&str; 8] = ["allies", "badges", "fish", "items", "mementos", "mounts", "recipes", "styles"];
 const EXTRACT_DIR: &str = r"C:\parity\allies_runtime_cache";
@@ -101,49 +95,6 @@ fn golden_codexes_on_mini_install() {
         check(&format!("{} data", key), &got_data, &want_data, &mut failures);
         check(&format!("{} manifest", key), &lf(&got_manifest), &lf(&want_manifest), &mut failures);
     }
-    assert!(failures.is_empty(), "{}", failures.join("\n"));
-}
-
-fn decoders_of(content: &[u8], path: &str) -> Value {
-    let (fields, end) = parse_flat(content, None).unwrap();
-    json!({
-        "parse_binfab": parse_binfab_content(content, path, false).to_value(),
-        "parse_binfab_collection": parse_binfab_content(content, path, true).to_value(),
-        "harvest": harvest_strings(content, 2, 512).into_iter().map(|(o, f, s)| json!([o, f, s])).collect::<Vec<_>>(),
-        "flat": {"fields": fields.iter().map(|f| f.to_value()).collect::<Vec<_>>(), "end": end},
-        "message": parse_message(content, None, None).unwrap().iter().map(|f| f.to_value()).collect::<Vec<_>>(),
-        "identity": decode_identity(content).unwrap().map(|i| i.to_value()),
-        "collection": parse_collection_table(content).iter().map(|g| g.to_value()).collect::<Vec<_>>(),
-        "tokens": analyze_binfab(content, path),
-        "power_rank": decode_known_power_rank(content),
-        "signature": parse_item_pet_signature(content),
-    })
-}
-
-#[test]
-fn golden_decoders_on_fixture_prefabs() {
-    let game = fixtures().join("game");
-    // Compared as text: serde_json's default float parsing is not exact.
-    let raw = std::fs::read_to_string(fixtures().join("golden").join("decoders.json")).unwrap();
-    let golden: Map<String, Value> = serde_json::from_str(&raw).unwrap();
-    let prefabs = archive::load_index(&game.join("prefabs")).unwrap();
-    let language = archive::load_index(&game.join("languages").join("en")).unwrap();
-    let mut got = Map::new();
-    for path in golden.keys() {
-        let value = if let Some(rest) = path.strip_prefix("languages/") {
-            let content = read_file(language.find(rest).unwrap()).unwrap();
-            let map: Map<String, Value> = extract_localization_map(&content).into_iter().map(|(k, v)| (k, json!(v))).collect();
-            json!({ "localization": map })
-        } else {
-            decoders_of(&read_file(prefabs.find(path).unwrap()).unwrap(), path)
-        };
-        got.insert(path.clone(), value);
-    }
-    assert!(golden.len() >= 8, "decoder goldens missing");
-    let got = dump_data(&Value::Object(got));
-    bless(&fixtures().join("golden").join("decoders.json"), &got);
-    let mut failures = Vec::new();
-    check("decoders", &got, &raw, &mut failures);
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
