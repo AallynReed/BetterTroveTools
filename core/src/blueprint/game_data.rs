@@ -12,6 +12,7 @@ use regex::Regex;
 use serde_json::{json, Value};
 
 use crate::game::archive::{archive_path, load_index, read_archive_content, GameIndex, IndexEntry};
+use crate::codexes::prefab;
 use crate::codexes::prefab_ally::{load_language_map, GameFiles, LanguageMap};
 use crate::paths::get_cache_root;
 
@@ -21,7 +22,7 @@ use super::pyobj::{self, Py};
 use crate::py;
 use super::pyzlib;
 
-const INDEX_VERSION: i128 = 1;
+const INDEX_VERSION: i128 = 2;
 
 fn slice<'a>(content: &'a [u8], e: &IndexEntry) -> &'a [u8] {
     let start = (e.offset as usize).min(content.len());
@@ -243,18 +244,20 @@ fn scan(game: &Path) -> Result<Bindings, String> {
         .par_iter()
         .map(|(archive, files)| {
             let content = read_archive_content(archive).map_err(|e| e.to_string())?;
-            let mut found = Vec::new();
-            for &i in files {
-                let f = &index.files[i];
-                let data = slice(&content, &f.entry);
-                if !binfab::mentions_skeleton(data) {
-                    continue;
-                }
-                let Some(refs) = binfab::extract_rig_refs(data) else { continue };
-                let key = binfab::identity_name_key(data)?;
-                found.push((format!("prefabs/{}", f.full_path), refs, key));
-            }
-            Ok(found)
+            Ok(files
+                .par_iter()
+                .filter_map(|&i| {
+                    let f = &index.files[i];
+                    let data = slice(&content, &f.entry);
+                    if !binfab::mentions_skeleton(data) {
+                        return None;
+                    }
+                    let p = prefab::decode(&f.full_path, data).ok()?;
+                    let refs = binfab::rig_refs(&p)?;
+                    let key = prefab::component(&p, "item").map(|i| prefab::text(&i["name"]).to_string());
+                    Some((format!("prefabs/{}", f.full_path), refs, key))
+                })
+                .collect())
         })
         .collect();
     let mut rows = Vec::new();
