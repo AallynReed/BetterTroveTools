@@ -3,7 +3,7 @@
 //!
 //! The index/archive half of the Python module lives in [`crate::game::archive`].
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock};
 
@@ -13,11 +13,12 @@ use rayon::prelude::*;
 use regex::Regex;
 use serde_json::{json, Map, Value};
 
-use super::binfab::{self, parse_binfab_content, ParsedPrefab};
+use super::binfab::{parse_binfab_content, ParsedPrefab};
 use super::binfab_reader;
 use super::prefab;
 use super::cache::Dataset;
-use super::localize::Localize;
+use super::localize::{Localize, Text};
+use super::stats::Mod;
 use crate::py;
 use crate::game::archive::{self, GameIndex, IndexedFile};
 
@@ -27,9 +28,6 @@ pub const MULTIPLIER_FILE: &str = "meta/multipliers.binfab";
 pub const GEODE_MULTIPLIER_FILE: &str = "meta/geode_multipliers.binfab";
 
 static DESIGNER_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\[([^\]]+)\]").unwrap());
-static PET_NAME_KEY_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(\$prefabs_[A-Za-z0-9_]+(?:_item)?_name)").unwrap());
-static PET_DESCRIPTION_KEY_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(\$prefabs_[A-Za-z0-9_]+(?:_description|_desc))").unwrap());
-static STAT_LINE_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^([+-]?\d+(?:\.\d+)?)(%?)\s+(.+)$").unwrap());
 
 // --- Reading files out of the archives -------------------------------------------------
 
@@ -560,144 +558,24 @@ pub fn resolve_localized_value(language: &LanguageMap, key: &str) -> String {
     String::new()
 }
 
-/// [`resolve_localized_value`], else the best title string under the ally's own key.
-pub fn resolve_pet_name_value(language: &LanguageMap, lowered_keys: &[String], ally_key: &str, key: &str) -> String {
-    let direct = resolve_localized_value(language, key);
-    if !direct.is_empty() {
-        return direct;
-    }
-    let needle = ally_key.to_lowercase();
-    if needle.is_empty() {
-        return String::new();
-    }
-    let mut best: Option<(u8, usize, &str)> = None;
-    for (lowered, value) in lowered_keys.iter().zip(language.values()) {
-        if !lowered.contains(&needle) || value.is_empty() || value.to_lowercase().contains("vendor") {
-            continue;
-        }
-        let score = if lowered.ends_with("_item_name") {
-            0
-        } else if lowered.ends_with("_name") {
-            1
-        } else if lowered.ends_with("_sign_title") {
-            2
-        } else if lowered.ends_with("_title") {
-            3
-        } else {
-            100
-        };
-        let cand = (score, value.chars().count(), value.as_str());
-        if best.is_none_or(|b| cand < b) {
-            best = Some(cand);
-        }
-    }
-    best.map(|b| b.2.to_string()).unwrap_or_default()
-}
-
-/// The language map's keys lowercased, in its order (for [`resolve_pet_name_value`]).
-pub fn lowered_keys(language: &LanguageMap) -> Vec<String> {
-    language.keys().map(|k| k.to_lowercase()).collect()
-}
-
-pub fn extract_pet_localization_keys(strings: &[binfab::BinString]) -> (String, String) {
-    let mut name_key = String::new();
-    let mut desc_key = String::new();
-    for item in strings {
-        if name_key.is_empty() {
-            if let Some(c) = PET_NAME_KEY_RE.captures(&item.text) {
-                name_key = c[1].to_string();
-            }
-        }
-        if desc_key.is_empty() {
-            if let Some(c) = PET_DESCRIPTION_KEY_RE.captures(&item.text) {
-                desc_key = c[1].to_string();
-            }
-        }
-        if !name_key.is_empty() && !desc_key.is_empty() {
-            break;
-        }
-    }
-    (name_key, desc_key)
-}
-
-/// An ability prefab's resolved name and description.
-#[derive(Debug, Clone, Default)]
-pub struct AbilityInfo {
-    pub path: String,
-    pub prefab_path: String,
-    pub name_key: Option<String>,
-    pub description_key: Option<String>,
-    pub name: String,
-    pub description: String,
-}
-
-pub fn resolve_ability_prefabs(game: &GameFiles, language: &LanguageMap, ability_paths: &[String]) -> Result<HashMap<String, AbilityInfo>> {
-    Ok(parse_ability_prefabs(game, ability_paths)?.into_iter().map(|(k, v)| (k, v.localize(language))).collect())
-}
-
-impl AbilityInfo {
-    /// This ability with its name and description looked up in `language`.
-    pub fn localize(&self, language: &LanguageMap) -> AbilityInfo {
-        let lookup = |k: &str| language.get(k).cloned().unwrap_or_default();
-        let mut description = lookup(self.description_key.as_deref().unwrap_or(""));
-        if description.is_empty() {
-            if let Some(base) = self.description_key.as_deref().and_then(|k| k.strip_suffix('0')) {
-                description = lookup(base);
-            }
-        }
-        AbilityInfo { name: lookup(self.name_key.as_deref().unwrap_or("")), description, ..self.clone() }
-    }
-}
-
-/// The ability prefabs' keys, with `name` and `description` left empty.
-pub fn parse_ability_prefabs(game: &GameFiles, ability_paths: &[String]) -> Result<HashMap<String, AbilityInfo>> {
+/// Ability prefabs' name and description: the text on their effect component.
+pub fn parse_ability_prefabs(game: &GameFiles, ability_paths: &[String]) -> Result<(HashMap<String, (Text, Text)>, Vec<String>)> {
     let index = game.index(&["prefabs"])?;
-    let wanted: Vec<(String, &String)> = ability_paths.iter().filter(|a| !a.is_empty()).map(|a| (format!("{}.binfab", a), a)).collect();
-    let found: Vec<(&String, &String, &IndexedFile)> = wanted.iter().filter_map(|(full, a)| index.find(full).map(|f| (full, *a, f))).collect();
-    let blobs = read_files(&found.iter().map(|(_, _, f)| *f).collect::<Vec<_>>())?;
-    let mut resolved = HashMap::new();
-    for ((full_path, matched, _), content) in found.into_iter().zip(blobs) {
-        let strings: Vec<String> = binfab::extract_strings(&content).iter().map(|s| clean_localized_text(&s.text)).collect();
-        let name_key = strings.iter().find(|t| t.ends_with("_name") && t.starts_with('$')).cloned();
-        let description_key = strings.iter().find(|t| t.contains("_description") && t.starts_with('$')).cloned();
-        resolved.insert(
-            matched.clone(),
-            AbilityInfo {
-                path: matched.clone(),
-                prefab_path: full_path.strip_suffix(".binfab").unwrap_or(full_path).to_string(),
-                name: String::new(),
-                name_key,
-                description_key,
-                description: String::new(),
-            },
-        );
-    }
-    Ok(resolved)
-}
-
-/// `stat_objects_from_lines`: "30% Damage" into value, percent flag and name.
-pub fn stat_objects_from_lines(lines: &[String]) -> Vec<Value> {
-    let mut out = Vec::new();
-    for line in lines {
-        let text = py::strip(line);
-        if text.is_empty() {
-            continue;
-        }
-        match STAT_LINE_RE.captures(text) {
-            Some(c) => {
-                let value: f64 = c[1].parse().unwrap_or(0.0);
-                out.push(json!({
-                    "text": text,
-                    "name": py::strip(&c[3]),
-                    "value": value,
-                    "display_value": format!("{}{}", &c[1], &c[2]),
-                    "is_percent": &c[2] == "%",
-                }));
+    let found: Vec<(&String, &IndexedFile)> = ability_paths.iter().filter_map(|a| index.find(&format!("{}.binfab", a)).map(|f| (a, f))).collect();
+    let decoded = prefab::read_many(&found.iter().map(|(_, f)| *f).collect::<Vec<_>>())?;
+    let mut out = HashMap::new();
+    let mut failures = Vec::new();
+    for ((path, file), p) in found.into_iter().zip(decoded) {
+        match p {
+            None => failures.push(file.full_path.clone()),
+            Some(p) => {
+                if let Some((name, desc)) = prefab::effect_text(&p) {
+                    out.insert(path.clone(), (prefab::shown(&name), prefab::shown(&desc)));
+                }
             }
-            None => out.push(json!({"text": text, "name": text, "value": null, "display_value": "", "is_percent": false})),
         }
     }
-    out
+    Ok((out, failures))
 }
 
 /// The `47 20 <mode> 1E 62 <lookup> 18 <len>` header of a pet/mount item prefab.
@@ -837,18 +715,6 @@ pub fn prefabs_index(game: &GameFiles) -> Result<Arc<GameIndex>> {
     game.index(&["prefabs"])
 }
 
-fn best_prefab_record<'a>(items: &[&'a LoadedPrefab]) -> &'a ParsedPrefab {
-    let key = |p: &ParsedPrefab| (p.stat_lines.len(), p.extracted_abilities.len(), p.blueprint.is_some() as u8);
-    let mut best = items[0].parsed.as_ref().unwrap();
-    for item in &items[1..] {
-        let p = item.parsed.as_ref().unwrap();
-        if key(p) > key(best) {
-            best = p;
-        }
-    }
-    best
-}
-
 pub fn build_allies_dataset(game_path: &Path, extract_dir: &Path, locale: &str) -> Result<(Map<String, Value>, Map<String, Value>)> {
     parse_allies_dataset(game_path, extract_dir)?.localize(&*load_language_map(&GameFiles::open(game_path), locale)?)
 }
@@ -857,8 +723,8 @@ pub fn build_allies_dataset(game_path: &Path, extract_dir: &Path, locale: &str) 
 struct AllyRow {
     key: String,
     fields: Map<String, Value>,
-    name_key: String,
-    desc_key: String,
+    name: Text,
+    desc: Text,
     ability_paths: Vec<String>,
 }
 
@@ -867,89 +733,95 @@ pub struct ParsedAllies {
     game_path: String,
     extract_dir: String,
     rows: Vec<AllyRow>,
-    abilities: HashMap<String, AbilityInfo>,
+    abilities: HashMap<String, (Text, Text)>,
     match_count: usize,
     extracted_count: usize,
     decoded_tooltips: usize,
     ability_path_count: usize,
     decoded_mastery: usize,
     decoded_geode_mastery: usize,
+    parse_failures: Vec<String>,
+    unread_mods: Vec<String>,
+    unknown_power_ranks: Vec<String>,
 }
 
 pub fn parse_allies_dataset(game_path: &Path, extract_dir: &Path) -> Result<ParsedAllies> {
     let game = &GameFiles::open(game_path);
     let index = prefabs_index(game)?;
-    let matches = find_prefabs(&index, PREFAB_PREFIX, Some("_npc.binfab"), ally_key_from_prefab_path);
-    let loaded = load_prefabs(&matches, Some(false))?;
-    let ability_paths: Vec<String> = {
-        let set: std::collections::BTreeSet<&String> = loaded.iter().flat_map(|p| &p.parsed.as_ref().unwrap().extracted_abilities).collect();
-        set.into_iter().cloned().collect()
-    };
+    let mut matches = find_prefabs(&index, PREFAB_PREFIX, Some("_npc.binfab"), ally_key_from_prefab_path);
+    let match_count = matches.len();
+    // A file kept under an old name gives way to the one named after its ally.
+    let renamed = |m: &PrefabMatch| py::stem_any_sep(m.prefab_path) != m.key;
+    matches.sort_by(|a, b| a.key.cmp(&b.key).then(renamed(a).cmp(&renamed(b))));
+    matches.dedup_by(|later, first| later.key == first.key);
+    let prefabs = prefab::read_many(&matches.iter().map(|m| m.file).collect::<Vec<_>>())?;
     let blueprints = load_blueprint_path_map(game)?;
-    let abilities = parse_ability_prefabs(game, &ability_paths)?;
     let multipliers = load_multipliers_map(game)?;
     let geode = load_geode_multipliers_map(game)?;
     let categories = load_collection_pet_category_map(game)?;
-
-    let mut by_ally: IndexMap<&str, Vec<&LoadedPrefab>> = IndexMap::new();
-    for item in &loaded {
-        by_ally.entry(item.m.key.as_str()).or_default().push(item);
-    }
-    let mut keys: Vec<&str> = by_ally.keys().copied().collect();
-    keys.sort_unstable();
-
-    let records: Vec<(bool, Option<AllyRow>)> = keys
-        .par_iter()
-        .map(|&ally_key| {
-            let items = &by_ally[ally_key];
-            let parsed = best_prefab_record(items);
-            let mut blueprint = String::new();
-            let mut designer = "Trove Team".to_string();
-            if let Some(raw) = &parsed.blueprint {
-                blueprint = resolve_blueprint_catalog_path(raw, &blueprints);
-                let d = extract_designer_from_blueprint(raw);
-                if !d.is_empty() {
-                    designer = d;
-                }
-            }
-            let category = categories.get(ally_key).cloned().unwrap_or_default();
-            let filename = items[0].m.prefab_path.strip_suffix(".binfab").unwrap_or(items[0].m.prefab_path).to_string();
-            let (name_key, desc_key) = extract_pet_localization_keys(&parsed.strings);
-            let ranks: HashSet<&str> = items.iter().map(|i| decode_known_power_rank(&i.content)).filter(|v| !v.is_empty()).collect();
-            let powerrank = if ranks.len() == 1 { ranks.into_iter().next().unwrap() } else { "" };
-            let mastery = multipliers.get(&filename).map(|r| r.predicted.to_string()).unwrap_or_else(|| "0".into());
-            let mastery_geode = geode.get(&filename).map(|r| r.predicted.to_string()).unwrap_or_else(|| "0".into());
-            let decoded = !parsed.stat_lines.is_empty();
-            if category.is_empty() {
-                return (decoded, None);
-            }
-            let record = json!({
-                "category": category,
-                "name": "",
-                "desc": "",
-                "designer": designer,
-                "filename": filename,
-                "blueprint": blueprint,
-                "mastery": mastery,
-                "mastery_geode": mastery_geode,
-                "powerrank": powerrank,
-                "stats": stat_objects_from_lines(&parsed.stat_lines),
-                "ability_paths": parsed.extracted_abilities,
-                "ability_names": [],
-                "abilities": [],
-            });
-            let Value::Object(fields) = record else { unreachable!() };
-            let row = AllyRow { key: ally_key.to_string(), fields, name_key, desc_key, ability_paths: parsed.extracted_abilities.clone() };
-            (decoded, Some(row))
-        })
-        .collect();
+    let ranks = prefab::power_ranks(game)?;
 
     let mut rows = Vec::new();
+    let mut parse_failures = Vec::new();
+    let mut unread_mods = Vec::new();
+    let mut unknown_power_ranks = Vec::new();
     let mut decoded_tooltips = 0;
-    for (decoded, record) in records {
-        decoded_tooltips += decoded as usize;
-        rows.extend(record);
+    let mut all_abilities: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+    for (m, p) in matches.iter().zip(&prefabs) {
+        let Some(p) = p else {
+            parse_failures.push(m.prefab_path.to_string());
+            continue;
+        };
+        let filename = m.prefab_path.strip_suffix(".binfab").unwrap_or(m.prefab_path).to_string();
+        let equipment = prefab::component(p, "equipment");
+        let mut stats = Vec::new();
+        let mut lines = Vec::new();
+        for v in equipment.map_or(&[][..], |e| prefab::list(&e["mods"])) {
+            let Some(stat) = Mod::read(v) else {
+                unread_mods.push(filename.clone());
+                continue;
+            };
+            let line = stat.line();
+            if !lines.contains(&line) {
+                lines.push(line);
+                stats.push(stat.ally_stat());
+            }
+        }
+        decoded_tooltips += !stats.is_empty() as usize;
+        let powerrank = match equipment.map(|e| &e["powerRank"]) {
+            Some(Value::String(r)) => ranks.get(r).map(i64::to_string),
+            Some(Value::Number(n)) => Some(n.to_string()),
+            _ => None,
+        };
+        if powerrank.is_none() {
+            unknown_power_ranks.push(filename.clone());
+        }
+        let ability_paths: Vec<String> =
+            prefab::component(p, "equippableeffect").map_or(&[][..], |e| prefab::list(&e["effectPrefabs"])).iter().map(|a| prefab::text(a).to_string()).collect();
+        all_abilities.extend(ability_paths.iter().cloned());
+        let Some(category) = categories.get(&m.key) else { continue };
+        let meta = prefab::meta(&filename, p, &blueprints);
+        let record = json!({
+            "category": category,
+            "name": "",
+            "desc": "",
+            "designer": meta.designer,
+            "filename": filename,
+            "blueprint": meta.blueprint,
+            "mastery": multipliers.get(&filename).map(|r| r.predicted.to_string()).unwrap_or_else(|| "0".into()),
+            "mastery_geode": geode.get(&filename).map(|r| r.predicted.to_string()).unwrap_or_else(|| "0".into()),
+            "powerrank": powerrank.unwrap_or_default(),
+            "stats": stats,
+            "ability_paths": ability_paths,
+            "ability_names": [],
+            "abilities": [],
+        });
+        let Value::Object(fields) = record else { unreachable!() };
+        rows.push(AllyRow { key: m.key.clone(), fields, name: meta.name, desc: meta.desc, ability_paths });
     }
+    let ability_list: Vec<String> = all_abilities.into_iter().collect();
+    let (abilities, ability_failures) = parse_ability_prefabs(game, &ability_list)?;
+    parse_failures.extend(ability_failures);
     let filename = |r: &AllyRow| r.fields["filename"].as_str().unwrap_or("").to_string();
     Ok(ParsedAllies {
         game_path: py::path_str_simple(game_path),
@@ -958,30 +830,33 @@ pub fn parse_allies_dataset(game_path: &Path, extract_dir: &Path) -> Result<Pars
         decoded_geode_mastery: rows.iter().filter(|r| geode.contains_key(&filename(r))).count(),
         rows,
         abilities,
-        match_count: matches.len(),
-        extracted_count: loaded.len(),
+        match_count,
+        extracted_count: prefabs.iter().filter(|p| p.is_some()).count(),
         decoded_tooltips,
-        ability_path_count: ability_paths.len(),
+        ability_path_count: ability_list.len(),
+        parse_failures,
+        unread_mods,
+        unknown_power_ranks,
     })
 }
 
 impl Localize for ParsedAllies {
     fn localize(&self, language: &LanguageMap) -> Result<Dataset> {
-        let abilities: HashMap<&String, AbilityInfo> = self.abilities.iter().map(|(k, v)| (k, v.localize(language))).collect();
-        let lowered = lowered_keys(language);
+        let abilities: HashMap<&String, (String, String)> = self.abilities.iter().map(|(k, (n, d))| (k, (n.resolve(language), d.resolve(language)))).collect();
         let rows: Vec<(String, Value)> = self
             .rows
             .par_iter()
             .map(|r| {
                 let mut fields = r.fields.clone();
-                fields.insert("name".into(), json!(resolve_pet_name_value(language, &lowered, &r.key, &r.name_key)));
-                fields.insert("desc".into(), json!(resolve_localized_value(language, &r.desc_key)));
-                let infos: Vec<&AbilityInfo> = r.ability_paths.iter().filter_map(|p| abilities.get(p)).collect();
-                fields.insert("ability_names".into(), json!(infos.iter().filter(|i| !i.name.is_empty()).map(|i| &i.name).collect::<Vec<_>>()));
-                fields.insert("abilities".into(), json!(infos.iter().filter(|i| !i.description.is_empty()).map(|i| &i.description).collect::<Vec<_>>()));
+                fields.insert("name".into(), json!(r.name.resolve(language)));
+                fields.insert("desc".into(), json!(r.desc.resolve(language)));
+                let infos: Vec<&(String, String)> = r.ability_paths.iter().filter_map(|p| abilities.get(p)).collect();
+                fields.insert("ability_names".into(), json!(infos.iter().filter(|i| !i.0.is_empty()).map(|i| &i.0).collect::<Vec<_>>()));
+                fields.insert("abilities".into(), json!(infos.iter().filter(|i| !i.1.is_empty()).map(|i| &i.1).collect::<Vec<_>>()));
                 (r.key.clone(), Value::Object(fields))
             })
             .collect();
+        let named = self.rows.iter().filter(|r| !resolve_localized_value(language, &r.name.key).is_empty()).count();
         let merged: Map<String, Value> = rows.into_iter().collect();
 
         let count = |f: &dyn Fn(&Value) -> bool| merged.values().filter(|r| f(r)).count();
@@ -993,12 +868,15 @@ impl Localize for ParsedAllies {
         manifest.insert("decoded_tooltips".into(), json!(self.decoded_tooltips));
         manifest.insert("extract_dir".into(), json!(self.extract_dir));
         manifest.insert("ability_paths".into(), json!(self.ability_path_count));
-        manifest.insert("resolved_abilities".into(), json!(abilities.values().filter(|a| !a.description.is_empty() || !a.name.is_empty()).count()));
+        manifest.insert("resolved_abilities".into(), json!(abilities.values().filter(|a| !a.0.is_empty() || !a.1.is_empty()).count()));
         manifest.insert("decoded_mastery".into(), json!(self.decoded_mastery));
         manifest.insert("decoded_geode_mastery".into(), json!(self.decoded_geode_mastery));
-        manifest.insert("decoded_names".into(), json!(count(&|r| r["name"] != "")));
+        manifest.insert("decoded_names".into(), json!(named));
         manifest.insert("decoded_descriptions".into(), json!(count(&|r| r["desc"] != "")));
         manifest.insert("decoded_powerrank".into(), json!(count(&|r| r["powerrank"] != "")));
+        manifest.insert("parse_failures".into(), json!(self.parse_failures));
+        manifest.insert("unread_mods".into(), json!(self.unread_mods));
+        manifest.insert("unknown_power_ranks".into(), json!(self.unknown_power_ranks));
         Ok((merged, manifest))
     }
 }

@@ -57,6 +57,31 @@ pub fn any_text(v: &Value, f: &dyn Fn(&str) -> bool) -> bool {
     }
 }
 
+/// The name and description keys of the first effect component that has one. Every
+/// effect class shares a base section: description at `0.2`, name at `0.23`, which the
+/// name table names in some classes only.
+pub fn effect_text(prefab: &Value) -> Option<(String, String)> {
+    let names = trove_binfab::schema::get();
+    list(&prefab["components"]).iter().find_map(|c| {
+        let class = names.component_class(c["id"].as_i64()? as i128)?;
+        if names.field(Some(class), "", "0.19").enum_name != Some("KEffectIconType") {
+            return None;
+        }
+        let at = |pos: &str| text(&c["fields"][names.field(Some(class), "", pos).name.unwrap_or(pos)]).to_string();
+        let (name, desc) = (at("0.23"), at("0.2"));
+        (!name.is_empty() || !desc.is_empty()).then_some((name, desc))
+    })
+}
+
+/// `meta/powerrank.binfab`: each `KPowerRank` name to the power rank it adds.
+pub fn power_ranks(game: &GameFiles) -> Result<std::collections::HashMap<String, i64>> {
+    let Some(t) = read_table(game, "meta/powerrank.binfab")? else { bail!("prefabs/meta/powerrank.binfab is missing") };
+    list(&t["powerRanks"])
+        .iter()
+        .map(|r| Ok((text(&r["powerRank"]).to_string(), r["value"].as_i64().context("prefabs/meta/powerrank.binfab: a value is not a number")?)))
+        .collect()
+}
+
 /// Text a prefab shows: a `$` language key, or literal text (`@` marks it as such).
 pub fn shown(s: &str) -> Text {
     if s.starts_with('$') {

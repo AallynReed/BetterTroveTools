@@ -3,13 +3,16 @@
   "match_count": 24,
   "extracted_count": 24,
   "matched_allies": 24,
-  "decoded_tooltips": 23,
+  "decoded_tooltips": 24,
   "extract_dir": "C:\\parity\\allies_runtime_cache",
-  "ability_paths": 6,
+  "ability_paths": 7,
   "resolved_abilities": 6,
   "decoded_mastery": 20,
   "decoded_geode_mastery": 1,
   "decoded_names": 24,
   "decoded_descriptions": 24,
-  "decoded_powerrank": 24
+  "decoded_powerrank": 24,
+  "parse_failures": [],
+  "unread_mods": [],
+  "unknown_power_ranks": []
 }
