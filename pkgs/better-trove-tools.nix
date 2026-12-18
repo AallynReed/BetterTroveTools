@@ -36,7 +36,10 @@ rustPlatform.buildRustPackage (finalAttrs: {
   version = appVersion;
 
   inherit src;
-  cargoLock.lockFile = ../Cargo.lock;
+  cargoLock = {
+    lockFile = ../Cargo.lock;
+    outputHashes."trove-binfab-0.2.0" = "sha256-fgpEKVssX1HpqIEke+SS+pn43QILF/3KoDPIMKqUoaw=";
+  };
 
   nativeBuildInputs = [
     cargo-tauri.hook
