@@ -70,7 +70,7 @@ pub static ITEMS: Codex = Codex::new("items", "Items", items, Some(3), None);
 pub static MEMENTOS: Codex = Codex::new("mementos", "Mementos", mementos, None, None);
 pub static MOUNTS: Codex = Codex::new("mounts", "Mounts", mounts, Some(2), None);
 pub static RECIPES: Codex = Codex::new("recipes", "Recipes", recipes, Some(1), None);
-pub static STYLES: Codex = Codex::new("styles", "Styles", styles, None, None);
+pub static STYLES: Codex = Codex::new("styles", "Styles", styles, Some(1), None);
 
 pub fn codexes() -> [&'static Codex; 8] {
     [&ALLIES, &BADGES, &FISH, &ITEMS, &MEMENTOS, &MOUNTS, &RECIPES, &STYLES]

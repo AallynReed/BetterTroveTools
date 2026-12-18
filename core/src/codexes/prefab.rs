@@ -107,13 +107,20 @@ pub struct Meta {
     pub movable: Option<bool>,
 }
 
-pub fn meta(path: &str, prefab: &Value, blueprints: &BlueprintMap) -> Meta {
+/// The `item` component's name and description, the name falling back to the path's.
+pub fn item_text(path: &str, prefab: &Value) -> (Text, Text) {
     let item = component(prefab, "item");
     let field = |k: &str| item.map_or("", |i| text(&i[k]));
-    let key = |s: &str| if s.starts_with('$') { s.to_string() } else { String::new() };
-    let (name, desc) = (field("name"), field("description"));
-    // `@` marks text shown as written, without a language lookup.
-    let fallback = if name.is_empty() || name.starts_with('$') { pretty_name_from_path(path) } else { name.trim_start_matches('@').to_string() };
+    let mut name = shown(field("name"));
+    if name.fallback.is_empty() {
+        name.fallback = pretty_name_from_path(path);
+    }
+    (name, shown(field("description")))
+}
+
+pub fn meta(path: &str, prefab: &Value, blueprints: &BlueprintMap) -> Meta {
+    let item = component(prefab, "item");
+    let (name, desc) = item_text(path, prefab);
     let found = blueprint(prefab);
     let raw = if found.is_empty() { py::stem_any_sep(&path.replace('\\', "/")).to_string() } else { found.to_string() };
     let resolved = resolve_blueprint_catalog_path(&raw, blueprints);
@@ -127,8 +134,8 @@ pub fn meta(path: &str, prefab: &Value, blueprints: &BlueprintMap) -> Meta {
     }
     let designer = designer(&[&raw, &resolved], &unlocks, blueprints);
     Meta {
-        name: Text::new(key(name), fallback),
-        desc: shown(desc),
+        name,
+        desc,
         blueprint: resolved,
         blueprint_found: !found.is_empty(),
         designer,
@@ -174,6 +181,62 @@ pub fn collection(game: &GameFiles, kind: &str) -> Result<Vec<Category>> {
         .iter()
         .map(|c| Category { name: text(&c["name"]).to_string(), members: list(&c["collectables"]).iter().map(|m| text(&m["name"]).to_string()).collect() })
         .collect())
+}
+
+/// The equipment appearances in a `meta/*multipliers.binfab` table, which name them by
+/// blueprint file: each as [`appearance_key`] to its multiplier.
+pub fn appearance_multipliers(game: &GameFiles, path: &str) -> Result<std::collections::HashMap<String, i64>> {
+    let mut out = std::collections::HashMap::new();
+    let Some(t) = read_table(game, path)? else { return Ok(out) };
+    for group in list(&t["multipliers"]) {
+        let value = group["multiplier"].as_f64().with_context(|| format!("{}: a multiplier is not a number", path))?;
+        for c in list(&group["collectables"]) {
+            let name = text(&c["name"]);
+            if name.to_lowercase().ends_with(".blueprint") {
+                out.insert(appearance_key(name), value as i64);
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// A blueprint's file name, lowercased, without its folder or `[designer]`.
+pub fn appearance_key(blueprint: &str) -> String {
+    let file = blueprint.replace('\\', "/");
+    let file = file.rsplit('/').next().unwrap_or("").to_lowercase();
+    let mut out = String::with_capacity(file.len());
+    let mut depth = 0;
+    for c in file.chars() {
+        match c {
+            '[' => depth += 1,
+            ']' if depth > 0 => depth -= 1,
+            c if depth == 0 => out.push(c),
+            _ => {}
+        }
+    }
+    out
+}
+
+/// The models an entity renders, in component order: `blueprintrender` and each part.
+pub fn models(prefab: &Value) -> Vec<&str> {
+    let mut out = Vec::new();
+    for c in list(&prefab["components"]) {
+        match c["name"].as_str() {
+            Some("blueprintrender") => out.push(text(&c["fields"]["blueprint"])),
+            Some("parts") => {
+                if let Some(parts) = c["fields"]["parts"].as_object() {
+                    for part in parts.values() {
+                        if let Some(b) = part.as_object().and_then(|p| p.values().filter_map(Value::as_str).find(|v| v.to_lowercase().ends_with(".blueprint"))) {
+                            out.push(b);
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    out.retain(|b| !b.is_empty());
+    out
 }
 
 /// Every collectable in a `meta/*multipliers.binfab` table, with its mastery predicted
