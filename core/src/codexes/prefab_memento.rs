@@ -13,7 +13,7 @@ use super::binfab::{extract_strings, BinString};
 use super::cache::Dataset;
 use super::localize::{load_language, Localize};
 use super::prefab_ally::{
-    clean_localized_text, extract_designer_from_blueprint, find_prefabs, infer_mastery_base, load_blueprint_path_map, load_multiplier_file_map, load_prefabs,
+    clean_localized_text, extract_designer_from_blueprint, find_prefabs, infer_mastery_base, load_blueprint_path_map, load_multipliers_map, load_prefabs,
     prefabs_index, require_prefabs_root, resolve_blueprint_catalog_path, resolve_localized_value, GameFiles, LanguageMap, MultiplierMap,
 };
 use crate::py;
@@ -240,7 +240,7 @@ pub fn load_collection_memento_category_map(game: &GameFiles) -> Result<HashMap<
 }
 
 pub fn load_memento_multipliers_map(game: &GameFiles) -> Result<MultiplierMap> {
-    let mut rows = load_multiplier_file_map(game, "meta/multipliers.binfab", false)?;
+    let mut rows = load_multipliers_map(game)?;
     rows.retain(|k, _| k.starts_with(ITEM_UNLOCKER_PREFIX));
     Ok(rows)
 }

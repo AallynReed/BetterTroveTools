@@ -7,6 +7,7 @@ pub mod binfab_decoder;
 pub mod binfab_reader;
 pub mod cache;
 pub mod localize;
+pub mod prefab;
 pub mod prefab_ally;
 pub mod prefab_badge;
 pub mod prefab_fish;

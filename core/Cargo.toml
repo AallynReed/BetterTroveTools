@@ -44,6 +44,7 @@ uuid = { version = "1", features = ["v4"] }
 # gems deps
 # codexes deps
 indexmap = "2"
+trove-binfab = { git = "https://github.com/AallynReed/TroveBinfab-Parser", rev = "a526bc82bd5cb3b4a5b11aae701458b5b1b0ad58", default-features = false }
 # modder_tools deps
 # file_manager deps
 # auth deps

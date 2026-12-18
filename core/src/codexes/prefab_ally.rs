@@ -14,7 +14,8 @@ use regex::Regex;
 use serde_json::{json, Map, Value};
 
 use super::binfab::{self, parse_binfab_content, ParsedPrefab};
-use super::binfab_reader::{self, parse_collection_table};
+use super::binfab_reader;
+use super::prefab;
 use super::cache::Dataset;
 use super::localize::Localize;
 use crate::py;
@@ -218,20 +219,6 @@ pub fn ally_family_key(ally_key: &str) -> String {
     ally_key.to_string()
 }
 
-pub fn encode_varint(mut value: u64) -> Vec<u8> {
-    let mut out = Vec::new();
-    loop {
-        let current = (value & 0x7F) as u8;
-        value >>= 7;
-        if value != 0 {
-            out.push(current | 0x80);
-        } else {
-            out.push(current);
-            return out;
-        }
-    }
-}
-
 /// The collection a mastery identifier belongs to and its base mastery.
 pub fn infer_mastery_base(identifier: &str) -> (String, i64) {
     let normalized = identifier.replace('\\', "/");
@@ -271,86 +258,20 @@ pub struct MultiplierRow {
 
 pub type MultiplierMap = IndexMap<String, MultiplierRow>;
 
-/// `read_leb128(BinaryReader(content), pos)`, masked to 32 bits.
-fn read_leb128(content: &[u8], mut pos: usize) -> Result<u64> {
-    let mut result: u128 = 0;
-    let mut shift = 0u32;
-    loop {
-        if pos > content.len() {
-            bail!("BinaryReader Error: cannot seek farther than buffer length.");
-        }
-        let Some(&byte) = content.get(pos) else { bail!("BinaryReader Error: cannot read farther than buffer length.") };
-        result |= ((byte & 0x7F) as u128) << shift;
-        pos += 1;
-        if byte & 0x80 == 0 {
-            return Ok((result & 0xFFFF_FFFF) as u64);
-        }
-        shift += 7;
-        if shift >= 64 {
-            bail!("Too many bytes when decoding varint.");
-        }
-    }
-}
-
-fn skip_varint(content: &[u8], mut position: usize) -> usize {
-    while position < content.len() && content[position] & 0x80 != 0 {
-        position += 1;
-    }
-    position + 1
-}
-
-/// The `(multiplier group, element)` rows of a `meta/*multipliers.binfab`.
-pub fn parse_multiplier_content(content: &[u8], geode_mode: bool) -> Result<MultiplierMap> {
-    let mut rows = MultiplierMap::new();
-    let mut position = 9;
-    for multiplier in [0i64, 2, 3, 5] {
-        let Some(marker_pos) = py::find(content, b"\xBE\x01\xAE", position) else { break };
-        position = marker_pos + 3;
-        let element_count = read_leb128(content, position)?;
-        position = skip_varint(content, position);
-        for index in 1..=element_count {
-            let mut pattern = encode_varint(4 + 16 * (index - 1));
-            pattern.push(0);
-            let Some(next) = py::find(content, &pattern, position) else { break };
-            position = next + pattern.len() + 2;
-            let string_length = read_leb128(content, position)? as usize;
-            position = skip_varint(content, position);
-            let raw = py::ascii_ignore(py::slice(content, position, position + string_length));
-            position += string_length;
-            let (identifier, base) = infer_mastery_base(&raw);
-            let mut predicted = base * multiplier;
-            if geode_mode && identifier.starts_with("collections/pet/") && multiplier == 0 {
-                predicted = base;
-            }
-            rows.insert(identifier.clone(), MultiplierRow { identifier, multiplier, base, predicted });
-        }
-    }
-    Ok(rows)
-}
-
-pub fn load_multiplier_file_map(game: &GameFiles, target_file: &str, geode_mode: bool) -> Result<MultiplierMap> {
-    match game.read_prefab(target_file)? {
-        Some(content) => parse_multiplier_content(&content, geode_mode),
-        None => Ok(MultiplierMap::new()),
-    }
-}
-
 pub fn load_multipliers_map(game: &GameFiles) -> Result<MultiplierMap> {
-    load_multiplier_file_map(game, MULTIPLIER_FILE, false)
+    prefab::multipliers(game, MULTIPLIER_FILE)
 }
 
 pub fn load_geode_multipliers_map(game: &GameFiles) -> Result<MultiplierMap> {
-    load_multiplier_file_map(game, GEODE_MULTIPLIER_FILE, true)
+    prefab::multipliers(game, GEODE_MULTIPLIER_FILE)
 }
 
 /// Pet stem to its collection category (`collection_pet.binfab`).
 pub fn load_collection_pet_category_map(game: &GameFiles) -> Result<HashMap<String, String>> {
     let mut out = HashMap::new();
-    if let Some(content) = game.read_prefab("collections/collection_pet.binfab")? {
-        for group in parse_collection_table(&content) {
-            for member in &group.members {
-                out.insert(py::stem_any_sep(&member.replace('\\', "/")).to_string(), group.id.clone());
-            }
+    for category in prefab::collection(game, "pet")? {
+        for member in &category.members {
+            out.insert(py::stem_any_sep(&member.replace('\\', "/")).to_string(), category.name.clone());
         }
     }
     Ok(out)
@@ -1099,7 +1020,6 @@ mod tests {
         assert_eq!(infer_mastery_base("collections/pet/x"), ("collections/pet/x".into(), 10));
         assert_eq!(infer_mastery_base("recipe_x"), ("recipe_x".into(), 2));
         assert_eq!(infer_mastery_base("hat_x"), ("collections/skin/hat_x".into(), 35));
-        assert_eq!(encode_varint(300), vec![0xAC, 0x02]);
     }
 
     #[test]

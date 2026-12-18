@@ -13,7 +13,7 @@ use super::binfab::{extract_strings, BinString, ParsedPrefab};
 use super::cache::Dataset;
 use super::localize::{load_language, Localize, Row, Text};
 use super::prefab_ally::{
-    clean_localized_text, extract_designer_from_blueprint, find_prefabs, infer_mastery_base, load_blueprint_path_map, load_multiplier_file_map,
+    clean_localized_text, extract_designer_from_blueprint, find_prefabs, infer_mastery_base, load_blueprint_path_map, load_multipliers_map,
     load_prefabs, parse_item_pet_signature, prefabs_index, require_prefabs_root, resolve_blueprint_catalog_path, resolve_localized_value, GameFiles, LanguageMap, MultiplierMap,
 };
 use crate::py;
@@ -61,7 +61,7 @@ pub fn load_collection_mount_category_map(game: &GameFiles) -> Result<HashMap<St
 }
 
 pub fn load_mount_multipliers_map(game: &GameFiles) -> Result<MultiplierMap> {
-    let mut rows = load_multiplier_file_map(game, "meta/multipliers.binfab", false)?;
+    let mut rows = load_multipliers_map(game)?;
     rows.retain(|k, _| k.starts_with(MOUNT_PREFIX));
     Ok(rows)
 }
