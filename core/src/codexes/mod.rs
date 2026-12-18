@@ -65,7 +65,7 @@ fn styles(a: &BuildArgs) -> Result<Dataset> {
 // schema_version 1 (allies, mounts): the operation byte decides a stat record's meaning.
 pub static ALLIES: Codex = Codex::new("allies", "Allies", allies, Some(2), Some("allies_runtime_cache"));
 pub static BADGES: Codex = Codex::new("badges", "Badges", badges, Some(1), None);
-pub static FISH: Codex = Codex::new("fish", "Fish", fish, Some(1), None);
+pub static FISH: Codex = Codex::new("fish", "Fish", fish, Some(2), None);
 pub static ITEMS: Codex = Codex::new("items", "Items", items, Some(3), None);
 pub static MEMENTOS: Codex = Codex::new("mementos", "Mementos", mementos, None, None);
 pub static MOUNTS: Codex = Codex::new("mounts", "Mounts", mounts, Some(2), None);
