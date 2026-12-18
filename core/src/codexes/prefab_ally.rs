@@ -424,59 +424,25 @@ pub fn clean_localized_text(text: &str) -> String {
     text
 }
 
-/// `(value, next)`, or `None` past the end or after 10 bytes.
-pub fn read_varint(data: &[u8], offset: usize) -> Option<(u128, usize)> {
-    let mut value: u128 = 0;
-    let mut shift = 0u32;
-    let mut cursor = offset;
-    while cursor < data.len() && shift <= 63 {
-        let byte = data[cursor];
-        value |= ((byte & 0x7F) as u128) << shift;
-        cursor += 1;
-        if byte & 0x80 == 0 {
-            return Some((value, cursor));
-        }
-        shift += 7;
-    }
-    None
-}
-
 pub type LanguageMap = IndexMap<String, String>;
 
-fn is_key_byte(b: u8) -> bool {
-    b.is_ascii_alphanumeric() || b == b'_' || b == b'$'
-}
-
-/// Every `$key 0x18 <uleb len> <utf-8 value>` record of a language file.
-pub fn extract_localization_map(content: &[u8]) -> LanguageMap {
+/// Every `$key` string of a language file; empty when the file does not parse.
+pub fn read_language_file(path: &str, content: &[u8]) -> LanguageMap {
     let mut mapping = LanguageMap::new();
-    let n = content.len();
-    let mut cursor = 0;
-    while let Some(off) = content.get(cursor..).and_then(|c| c.iter().position(|&b| b == b'$')) {
-        let start = cursor + off;
-        let mut end = start + 1;
-        while end < n && is_key_byte(content[end]) {
-            end += 1;
+    let b = match trove_binfab::parse(content) {
+        Ok(b) => b,
+        Err(e) => {
+            eprintln!("[codexes] skipping unreadable language file {}: {}", path, e);
+            return mapping;
         }
-        if end >= n || content[end] != 0x18 {
-            cursor = start + 1;
-            continue;
-        }
-        let Some((length, value_start)) = read_varint(content, end + 1) else {
-            cursor = start + 1;
-            continue;
-        };
-        if value_start as u128 + length > n as u128 {
-            cursor = start + 1;
-            continue;
-        }
-        let value_end = value_start + length as usize;
-        let key = clean_localized_text(&py::ascii_ignore(&content[start..end]));
-        let value = clean_localized_text(&py::utf8_ignore(&content[value_start..value_end]));
+    };
+    let file = trove_binfab::to_json(&b, &trove_binfab::Options::named(path));
+    for s in prefab::list(&file["fields"]["strings"]) {
+        let key = clean_localized_text(prefab::text(&s["key"]));
+        let value = clean_localized_text(prefab::text(&s["text"]));
         if key.starts_with('$') && !value.is_empty() && !value.starts_with('$') {
             mapping.insert(key, value);
         }
-        cursor = value_end;
     }
     mapping
 }
@@ -505,7 +471,7 @@ pub fn load_language_map(game: &GameFiles, locale: &str) -> Result<Arc<LanguageM
             return Ok(map.clone());
         }
     }
-    let parts: Vec<LanguageMap> = blobs.par_iter().map(|b| extract_localization_map(b)).collect();
+    let parts: Vec<LanguageMap> = files.par_iter().zip(blobs.par_iter()).map(|(f, b)| read_language_file(&format!("languages/{}/{}", locale, f.full_path), b)).collect();
     let mut mapping = LanguageMap::with_capacity(parts.iter().map(|p| p.len()).sum());
     for part in parts {
         mapping.extend(part);

@@ -613,13 +613,11 @@ pub fn brdf_png(game: &Path) -> Result<Option<Arc<Vec<u8>>>, String> {
 
 #[cfg(test)]
 mod tests {
-    use crate::codexes::prefab_ally::{clean_localized_text, extract_localization_map};
+    use crate::codexes::prefab_ally::clean_localized_text;
 
     #[test]
     fn localized_text() {
         assert_eq!(clean_localized_text("`Dragon\\nKing`"), "Dragon\nKing");
         assert_eq!(clean_localized_text(" `x` "), "`x`");
-        let m = extract_localization_map(b"..$prefabs_dragon_name\x18\x06Dragon..");
-        assert_eq!(m.get("$prefabs_dragon_name").map(String::as_str), Some("Dragon"));
     }
 }
