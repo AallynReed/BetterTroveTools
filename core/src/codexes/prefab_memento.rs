@@ -1,4 +1,4 @@
-//! models/trove/prefab_memento.py: the Memento Codex, including the Delve biome
+//! The Memento Codex, including the Delve biome
 //! matching that ties a biome memento to its `$DelveTier_*` name.
 
 use std::collections::{HashMap, HashSet};
@@ -9,12 +9,11 @@ use anyhow::Result;
 use regex::Regex;
 use serde_json::{json, Map, Value};
 
-use super::binfab::{extract_strings, BinString};
 use super::cache::Dataset;
-use super::localize::{load_language, Localize};
+use super::localize::{load_language, Localize, Text};
+use super::prefab;
 use super::prefab_ally::{
-    clean_localized_text, extract_designer_from_blueprint, find_prefabs, infer_mastery_base, load_blueprint_path_map, load_multipliers_map, load_prefabs,
-    prefabs_index, require_prefabs_root, resolve_blueprint_catalog_path, resolve_localized_value, GameFiles, LanguageMap, MultiplierMap,
+    clean_localized_text, find_prefabs, infer_mastery_base, load_blueprint_path_map, load_multipliers_map, prefabs_index, GameFiles, LanguageMap, MultiplierMap,
 };
 use crate::py;
 
@@ -29,8 +28,6 @@ const KEY_PREFIXES: [&str; 5] = [
     "$prefabs_npc_delve_boss_",
 ];
 
-static NAME_KEY_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(\$prefabs_[A-Za-z0-9_]+_name)").unwrap());
-static DESC_KEY_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(\$prefabs_[A-Za-z0-9_]+(?:_description|_desc))").unwrap());
 static MEMENTO_PREFIX_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)^\s*Memento:\s*").unwrap());
 static CAMEL_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"([a-z0-9])([A-Z])").unwrap());
 static NON_ALNUM_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[^A-Za-z0-9]+").unwrap());
@@ -221,19 +218,10 @@ fn infer_memento_biome_name(identifier: &str, raw_blueprint: &str, name_key: &st
 
 /// `collection_memento.binfab`: unlocker identifier to its category.
 pub fn load_collection_memento_category_map(game: &GameFiles) -> Result<HashMap<String, String>> {
-    require_prefabs_root(game.path())?;
     let mut out = HashMap::new();
-    let Some(content) = game.read_prefab("collections/collection_memento.binfab")? else { return Ok(out) };
-    let strings: Vec<String> = extract_strings(&content).into_iter().map(|s| s.text).collect();
-    let mut current = String::new();
-    for (i, text) in strings.iter().enumerate() {
-        if strings.get(i + 1).is_some_and(|n| n.starts_with("$CollectionName_")) {
-            current = text.clone();
-            continue;
-        }
-        let normalized = text.trim_start_matches('$');
-        if normalized.starts_with(ITEM_UNLOCKER_PREFIX) && !current.is_empty() {
-            out.insert(normalized.to_string(), current.clone());
+    for category in prefab::collection(game, "memento")? {
+        for member in &category.members {
+            out.insert(member.clone(), category.name.clone());
         }
     }
     Ok(out)
@@ -245,51 +233,12 @@ pub fn load_memento_multipliers_map(game: &GameFiles) -> Result<MultiplierMap> {
     Ok(rows)
 }
 
-pub fn extract_memento_localization_keys(strings: &[BinString]) -> (String, String) {
-    let mut name_key = String::new();
-    let mut desc_key = String::new();
-    for item in strings {
-        let cleaned = clean_localized_text(&item.text);
-        let text = cleaned.trim_matches(|c| "#!@".contains(c));
-        if name_key.is_empty() {
-            if let Some(c) = NAME_KEY_RE.captures(text) {
-                name_key = clean_localized_text(&c[1]);
-            }
-        }
-        if desc_key.is_empty() {
-            if let Some(c) = DESC_KEY_RE.captures(text) {
-                desc_key = clean_localized_text(&c[1]);
-            }
-        }
-        if !name_key.is_empty() && !desc_key.is_empty() {
-            break;
-        }
-    }
-    (name_key, desc_key)
-}
-
-pub fn choose_memento_blueprint(strings: &[BinString]) -> String {
-    let mut candidates: Vec<String> = Vec::new();
-    for entry in strings {
-        let cleaned = clean_localized_text(&entry.text);
-        let text = cleaned.trim_matches(|c| "#!@".contains(c)).trim_start_matches('$');
-        let lowered = text.to_lowercase();
-        if lowered.contains(".blueprint") {
-            candidates.push(text.to_string());
-        } else if lowered.contains("/mementos/") {
-            candidates.push(if lowered.ends_with(".blueprint") { text.to_string() } else { format!("{}.blueprint", text) });
-        }
-    }
-    candidates.sort_by_key(|v| (!v.to_lowercase().contains(".blueprint"), v.chars().count()));
-    candidates.into_iter().next().unwrap_or_default()
-}
-
 /// Everything about one memento that does not depend on the language.
 struct MementoRaw {
     identifier: String,
     category: String,
-    name_key: String,
-    desc_key: String,
+    name: Text,
+    desc: Text,
     raw_blueprint: String,
     blueprint: String,
     designer: String,
@@ -298,27 +247,19 @@ struct MementoRaw {
     from_multiplier: bool,
 }
 
-fn parse_memento(identifier: &str, category: &str, strings: &[BinString], blueprints: &super::prefab_ally::BlueprintMap, multipliers: &MultiplierMap) -> MementoRaw {
-    let (name_key, desc_key) = extract_memento_localization_keys(strings);
-    let raw_blueprint = choose_memento_blueprint(strings);
-    let mut blueprint = resolve_blueprint_catalog_path(&raw_blueprint, blueprints);
-    if blueprint.is_empty() {
-        blueprint = raw_blueprint.strip_suffix(".blueprint").unwrap_or(&raw_blueprint).to_string();
-    }
+/// `p` is `None` when the collection lists a memento the client has no prefab for.
+fn parse_memento(identifier: &str, category: &str, p: Option<&Value>, blueprints: &super::prefab_ally::BlueprintMap, multipliers: &MultiplierMap) -> MementoRaw {
+    let meta = p.map(|p| prefab::meta(identifier, p, blueprints)).unwrap_or_else(|| prefab::Meta { designer: "Trove Team".into(), ..Default::default() });
     let (_, base) = infer_mastery_base(identifier);
     let row = multipliers.get(identifier);
-    let designer = match extract_designer_from_blueprint(&blueprint) {
-        d if d.is_empty() => "Trove Team".to_string(),
-        d => d,
-    };
     MementoRaw {
         identifier: identifier.to_string(),
         category: category.to_string(),
-        name_key,
-        desc_key,
-        raw_blueprint,
-        blueprint,
-        designer,
+        name: meta.name,
+        desc: meta.desc,
+        raw_blueprint: p.map_or("", prefab::blueprint).to_string(),
+        blueprint: meta.blueprint,
+        designer: meta.designer,
         mastery: row.map_or(base, |r| r.predicted),
         base,
         from_multiplier: row.is_some(),
@@ -328,9 +269,9 @@ fn parse_memento(identifier: &str, category: &str, strings: &[BinString], bluepr
 impl MementoRaw {
     fn record(&self, language: &LanguageMap, profiles: &[TierProfile]) -> Map<String, Value> {
         let (identifier, category) = (self.identifier.as_str(), self.category.as_str());
-        let name = resolve_localized_value(language, &self.name_key);
-        let desc = resolve_localized_value(language, &self.desc_key);
-        let biome_name = if category == "DelveBiome" { infer_memento_biome_name(identifier, &self.raw_blueprint, &self.name_key, &name, category, profiles) } else { String::new() };
+        let name = self.name.resolve(language);
+        let desc = self.desc.resolve(language);
+        let biome_name = if category == "DelveBiome" { infer_memento_biome_name(identifier, &self.raw_blueprint, &self.name.key, &name, category, profiles) } else { String::new() };
         let (source_label, source_name) = build_memento_source(category, &name, &biome_name);
         let v = json!({
             "name": name,
@@ -346,8 +287,8 @@ impl MementoRaw {
             "mastery": self.mastery.to_string(),
             "mastery_base": self.base.to_string(),
             "mastery_source": if self.from_multiplier { "multiplier" } else { "base" },
-            "name_key": self.name_key,
-            "desc_key": self.desc_key,
+            "name_key": self.name.key,
+            "desc_key": self.desc.key,
             "stats": [],
             "ability_paths": [],
         });
@@ -365,6 +306,8 @@ pub struct ParsedMementos {
     mementos: Vec<MementoRaw>,
     collection_categories: usize,
     item_unlocker_prefabs: usize,
+    parse_failures: Vec<String>,
+    missing_prefabs: Vec<String>,
 }
 
 pub fn build_mementos_dataset(game_path: &Path, locale: &str) -> Result<(Map<String, Value>, Map<String, Value>)> {
@@ -379,28 +322,34 @@ pub fn parse_mementos_dataset(game_path: &Path) -> Result<ParsedMementos> {
     let index = prefabs_index(game)?;
     let identifier_of = |p: &str| p.strip_suffix(".binfab").unwrap_or(p).replace('\\', "/");
     let matches = find_prefabs(&index, ITEM_UNLOCKER_PREFIX, None, identifier_of);
-    let loaded = load_prefabs(&matches, None)?;
-    let strings: Vec<Vec<BinString>> = {
-        use rayon::prelude::*;
-        loaded.par_iter().map(|l| extract_strings(&l.content)).collect()
-    };
-    let mut lookup: HashMap<String, &[BinString]> = HashMap::new();
-    for (l, s) in loaded.iter().zip(&strings) {
-        lookup.insert(l.m.key.clone(), s);
-    }
-    for (l, s) in loaded.iter().zip(&strings) {
-        lookup.insert(l.m.key.to_lowercase(), s);
-    }
-    let strings_of = |identifier: &str| -> &[BinString] { lookup.get(identifier).or_else(|| lookup.get(&identifier.to_lowercase())).copied().unwrap_or(&[]) };
 
     let mut identifiers: Vec<(&String, &String)> = categories.iter().filter(|(_, c)| !matches!(c.as_str(), "InProgress" | "ReadyForGame" | "Hidden")).collect();
     identifiers.sort_unstable();
-    let mementos = identifiers.into_iter().map(|(id, category)| parse_memento(id, category, strings_of(id), &blueprints, &multipliers)).collect();
+    let by_key: HashMap<String, &super::prefab_ally::PrefabMatch> = matches.iter().map(|m| (m.key.to_lowercase(), m)).collect();
+    let wanted: Vec<Option<&super::prefab_ally::PrefabMatch>> = identifiers.iter().map(|(id, _)| by_key.get(&id.to_lowercase()).copied()).collect();
+    let decoded = prefab::read_many(&wanted.iter().flatten().map(|m| m.file).collect::<Vec<_>>())?;
+    let mut decoded = decoded.into_iter();
+    let mut mementos = Vec::new();
+    let mut parse_failures = Vec::new();
+    let mut missing_prefabs = Vec::new();
+    for ((id, category), m) in identifiers.into_iter().zip(wanted) {
+        let Some(m) = m else {
+            missing_prefabs.push(id.clone());
+            mementos.push(parse_memento(id, category, None, &blueprints, &multipliers));
+            continue;
+        };
+        match decoded.next().flatten() {
+            Some(p) => mementos.push(parse_memento(id, category, Some(&p), &blueprints, &multipliers)),
+            None => parse_failures.push(m.prefab_path.to_string()),
+        }
+    }
     Ok(ParsedMementos {
         game_path: py::path_str_simple(game_path),
         mementos,
         collection_categories: categories.len(),
         item_unlocker_prefabs: matches.len(),
+        parse_failures,
+        missing_prefabs,
     })
 }
 
@@ -413,7 +362,7 @@ impl Localize for ParsedMementos {
             let biome = record["biome_name"].as_str().unwrap_or("").to_string();
             if !biome.is_empty() {
                 if let Some(i) = match_tier_by_biome_name(&profiles, &biome) {
-                    let values = build_source_values(&m.identifier, &m.raw_blueprint, record["name_key"].as_str().unwrap_or(""), record["name"].as_str().unwrap_or(""));
+                    let values = build_source_values(&m.identifier, &m.raw_blueprint, &m.name.key, record["name"].as_str().unwrap_or(""));
                     enrich_tier_profile(&mut profiles[i], &values);
                 }
             }
@@ -434,6 +383,8 @@ impl Localize for ParsedMementos {
         manifest.insert("decoded_blueprints".into(), json!(count(&|r| r["blueprint"] != "")));
         manifest.insert("decoded_mastery".into(), json!(count(&|r| r["mastery"] != "" && r["mastery"] != "0")));
         manifest.insert("decoded_categories".into(), json!(count(&|r| r["category"] != "" && r["category"] != "Unknown")));
+        manifest.insert("parse_failures".into(), json!(self.parse_failures));
+        manifest.insert("missing_prefabs".into(), json!(self.missing_prefabs));
         Ok((merged, manifest))
     }
 }
