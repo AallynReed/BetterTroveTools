@@ -78,6 +78,7 @@ pub fn rig_refs(p: &Value) -> Option<RigRefs> {
         let Some(ap) = socket.strip_prefix("AP_") else { continue };
         let model = model.replace('\\', "/").to_lowercase();
         let base = model.rsplit('/').next().unwrap_or("");
+        let base = base.strip_suffix(".blueprint").unwrap_or(base);
         if base.is_empty() {
             continue;
         }
