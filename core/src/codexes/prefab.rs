@@ -4,8 +4,12 @@ use anyhow::{bail, Context, Result};
 use rayon::prelude::*;
 use serde_json::Value;
 
-use super::prefab_ally::{infer_mastery_base, read_files, GameFiles, MultiplierMap, MultiplierRow};
+use super::localize::Text;
+use super::prefab_ally::{
+    extract_designer_from_blueprint, infer_mastery_base, read_files, resolve_blueprint_catalog_path, BlueprintMap, GameFiles, MultiplierMap, MultiplierRow,
+};
 use crate::game::archive::IndexedFile;
+use crate::py;
 
 /// The named JSON of one file, by its path under `prefabs/`.
 pub fn decode(path: &str, bytes: &[u8]) -> Result<Value, trove_binfab::Error> {
@@ -42,6 +46,86 @@ pub fn list(v: &Value) -> &[Value] {
 /// `blueprintrender.blueprint`, the model an entity shows.
 pub fn blueprint(prefab: &Value) -> &str {
     component(prefab, "blueprintrender").map_or("", |c| text(&c["blueprint"]))
+}
+
+pub fn any_text(v: &Value, f: &dyn Fn(&str) -> bool) -> bool {
+    match v {
+        Value::String(s) => f(s),
+        Value::Array(a) => a.iter().any(|x| any_text(x, f)),
+        Value::Object(o) => o.values().any(|x| any_text(x, f)),
+        _ => false,
+    }
+}
+
+/// What the codexes show for a prefab: from its `item` and `blueprintrender` components.
+#[derive(Debug, Clone, Default)]
+pub struct Meta {
+    pub name: Text,
+    pub desc: Text,
+    pub blueprint: String,
+    /// The blueprint came from `blueprintrender`, not the prefab's own name.
+    pub blueprint_found: bool,
+    pub designer: String,
+    pub lootbox: bool,
+    pub decay: bool,
+    /// What using it unlocks (`collectionconsumable`), itself left out.
+    pub unlocks: Vec<String>,
+    pub movable: Option<bool>,
+}
+
+pub fn meta(path: &str, prefab: &Value, blueprints: &BlueprintMap) -> Meta {
+    let item = component(prefab, "item");
+    let field = |k: &str| item.map_or("", |i| text(&i[k]));
+    let key = |s: &str| if s.starts_with('$') { s.to_string() } else { String::new() };
+    let (name, desc) = (field("name"), field("description"));
+    // `@` marks text shown as written, without a language lookup.
+    let fallback = if name.is_empty() || name.starts_with('$') { pretty_name_from_path(path) } else { name.trim_start_matches('@').to_string() };
+    let found = blueprint(prefab);
+    let raw = if found.is_empty() { py::stem_any_sep(&path.replace('\\', "/")).to_string() } else { found.to_string() };
+    let resolved = resolve_blueprint_catalog_path(&raw, blueprints);
+    let own = path.to_lowercase();
+    let mut unlocks: Vec<String> = Vec::new();
+    for c in component(prefab, "collectionconsumable").map_or(&[][..], |c| list(&c["collectables"])) {
+        let name = text(&c["name"]);
+        if !name.is_empty() && name.to_lowercase() != own && !unlocks.iter().any(|u| u == name) {
+            unlocks.push(name.to_string());
+        }
+    }
+    let designer = designer(&[&resolved, &raw], &unlocks, blueprints);
+    Meta {
+        name: Text::new(key(name), fallback),
+        desc: Text::new(key(desc), ""),
+        blueprint: resolved,
+        blueprint_found: !found.is_empty(),
+        designer,
+        lootbox: any_text(prefab, &|s| s.contains("LootTable")),
+        decay: any_text(prefab, &|s| s.contains("quantitydecay")),
+        unlocks,
+        movable: item.and_then(|i| i["movable"].as_bool()),
+    }
+}
+
+/// The `[designer]` on a blueprint or its catalog file, else on a blueprint it unlocks.
+pub fn designer(own: &[&str], unlocks: &[String], blueprints: &BlueprintMap) -> String {
+    own.iter()
+        .map(|b| extract_designer_from_blueprint(b))
+        .chain(own.iter().filter_map(|b| blueprints.designer_of(b).map(str::to_string)))
+        .chain(unlocks.iter().filter(|u| u.to_lowercase().ends_with(".blueprint")).map(|u| extract_designer_from_blueprint(u)))
+        .find(|d| !d.is_empty())
+        .unwrap_or_else(|| "Trove Team".to_string())
+}
+
+/// `item/pet/cool_cat_notrade` as `Cool Cat`.
+pub fn pretty_name_from_path(path: &str) -> String {
+    let normalized = path.replace('\\', "/");
+    let mut stem = py::stem_any_sep(&normalized);
+    for suffix in ["_notrade", "_trade"] {
+        if let Some(s) = stem.strip_suffix(suffix) {
+            stem = s;
+            break;
+        }
+    }
+    py::title(py::strip(&stem.replace('_', " ")))
 }
 
 /// One category of a `collections/collection_*` table.

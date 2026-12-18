@@ -7,16 +7,14 @@ use anyhow::Result;
 use rayon::prelude::*;
 use serde_json::{json, Map, Value};
 
-use super::binfab_reader::decode_identity;
 use super::cache::Dataset;
 use super::localize::{load_language, Localize, Text};
-use super::prefab_ally::{load_blueprint_path_map, read_files, GameFiles, LanguageMap, PrefabIndex};
-use super::prefab_recipe::{extract_prefab_raw, PrefabRaw};
+use super::prefab::{self, Meta};
+use super::prefab_ally::{load_blueprint_path_map, GameFiles, LanguageMap, PrefabIndex};
 use crate::py;
 use crate::game::archive::IndexedFile;
 
 pub const ITEM_PREFIX: &str = "item/";
-const COLLECTION_PREFIX: &str = "collections/";
 
 pub fn category_from_item_path(identifier: &str) -> String {
     let normalized = py::strip(&identifier.replace('\\', "/")).to_lowercase();
@@ -38,44 +36,6 @@ pub fn category_from_item_path(identifier: &str) -> String {
     "Item".into()
 }
 
-pub fn tradability_from_item_path(identifier: &str) -> &'static str {
-    let normalized = py::strip(&identifier.replace('\\', "/")).to_lowercase();
-    let stem = py::stem_any_sep(&normalized);
-    if stem.ends_with("_notrade") {
-        "Untradable"
-    } else if stem.ends_with("_trade") {
-        "Tradable"
-    } else {
-        ""
-    }
-}
-
-/// Identity field 14, else the old `E0 01 <flag>` marker, else the filename convention.
-pub fn tradability_from_item_content(content: &[u8], identifier: &str) -> Result<&'static str> {
-    if let Some(t) = decode_identity(content)?.and_then(|i| i.tradable) {
-        return Ok(if t { "Tradable" } else { "Untradable" });
-    }
-    if let Some(pos) = py::find(content, b"\xE0\x01", 0) {
-        if pos + 2 < content.len() {
-            return Ok(if content[pos + 2] == 0x02 { "Tradable" } else { "Untradable" });
-        }
-    }
-    Ok(tradability_from_item_path(identifier))
-}
-
-pub fn extract_unlocks(strings: &[String], identifier: &str) -> Vec<String> {
-    let ident = py::strip(&identifier.replace('\\', "/")).to_lowercase();
-    let mut out: Vec<String> = Vec::new();
-    for text in strings {
-        let normalized = py::strip(&text.replace('\\', "/")).to_string();
-        let lowered = normalized.to_lowercase();
-        if lowered.starts_with(COLLECTION_PREFIX) && lowered != ident && !out.contains(&normalized) {
-            out.push(normalized);
-        }
-    }
-    out
-}
-
 fn unlock_title(normalized: &str) -> String {
     py::title(&py::stem_any_sep(normalized).replace('_', " "))
 }
@@ -88,11 +48,7 @@ fn normalize_unlock(path: &str) -> String {
 
 struct ItemScan {
     identifier: String,
-    meta: PrefabRaw,
-    unlocks: Vec<String>,
-    tradability: &'static str,
-    lootbox: bool,
-    decay: bool,
+    meta: Meta,
 }
 
 /// One item row and the strings it still needs: its name, description and the name of
@@ -110,6 +66,7 @@ pub struct ParsedItems {
     game_path: String,
     rows: Vec<ItemRow>,
     total_unlocks: usize,
+    parse_failures: Vec<String>,
 }
 
 pub fn build_items_dataset(game_path: &Path, locale: &str) -> Result<(Map<String, Value>, Map<String, Value>)> {
@@ -124,42 +81,28 @@ pub fn parse_items_dataset(game_path: &Path) -> Result<ParsedItems> {
     let mut lookups: Vec<&str> = index.keys().filter(|k| k.starts_with(ITEM_PREFIX) && k.ends_with(".binfab")).collect();
     lookups.sort_unstable();
     let files: Vec<&IndexedFile> = lookups.iter().map(|k| index.get(k).unwrap()).collect();
-    let scans: Vec<ItemScan> = files
-        .par_iter()
-        .zip(read_files(&files)?)
-        .map(|(&file, content)| {
-            let identifier = file.full_path.strip_suffix(".binfab").unwrap_or(&file.full_path).to_string();
-            let meta = extract_prefab_raw(&identifier, &content, &blueprints)?;
-            let unlocks = extract_unlocks(&meta.strings, &identifier);
-            Ok(ItemScan {
-                tradability: tradability_from_item_content(&content, &identifier)?,
-                lootbox: py::contains(&content, b"LootTable"),
-                decay: py::contains(&content, b"quantitydecay"),
-                identifier,
-                meta,
-                unlocks,
-            })
-        })
-        .collect::<Result<_>>()?;
+    let mut parse_failures = Vec::new();
+    let mut scans = Vec::new();
+    for (file, prefab) in files.iter().zip(prefab::read_many(&files)?) {
+        let identifier = file.full_path.strip_suffix(".binfab").unwrap_or(&file.full_path).to_string();
+        match prefab {
+            Some(p) => scans.push(ItemScan { meta: prefab::meta(&identifier, &p, &blueprints), identifier }),
+            None => parse_failures.push(identifier),
+        }
+    }
 
     // Each unlock's display name, worked out once per distinct spelling.
-    let mut spellings: Vec<String> = scans.iter().flat_map(|s| s.unlocks.iter().map(|u| normalize_unlock(u))).filter(|u| !u.is_empty()).collect();
+    let mut spellings: Vec<String> = scans.iter().flat_map(|s| s.meta.unlocks.iter().map(|u| normalize_unlock(u))).filter(|u| !u.is_empty()).collect();
     spellings.sort_unstable();
     spellings.dedup();
     let targets: Vec<Option<&IndexedFile>> = spellings.iter().map(|u| index.get(&format!("{}.binfab", u).to_lowercase())).collect();
-    let mut contents = read_files(&targets.iter().flatten().copied().collect::<Vec<_>>())?.into_iter();
-    let contents: Vec<_> = targets.iter().map(|t| t.and_then(|_| contents.next())).collect();
+    let mut decoded = prefab::read_many(&targets.iter().flatten().copied().collect::<Vec<_>>())?.into_iter();
+    let decoded: Vec<Option<serde_json::Value>> = targets.iter().map(|t| t.and_then(|_| decoded.next().flatten())).collect();
     let names: HashMap<&str, Text> = spellings
         .par_iter()
-        .zip(contents)
-        .map(|(u, content)| {
-            let name = match content {
-                Some(c) => extract_prefab_raw(u, &c, &blueprints)?.name,
-                None => Text::new("", unlock_title(u)),
-            };
-            Ok((u.as_str(), name))
-        })
-        .collect::<Result<_>>()?;
+        .zip(decoded)
+        .map(|(u, p)| (u.as_str(), p.map_or_else(|| Text::new("", unlock_title(u)), |p| prefab::meta(u, &p, &blueprints).name)))
+        .collect();
 
     let mut cache: HashMap<String, Text> = HashMap::new();
     let mut rows = Vec::new();
@@ -167,7 +110,7 @@ pub fn parse_items_dataset(game_path: &Path) -> Result<ParsedItems> {
     for scan in scans {
         let mut unlocks = Vec::new();
         let mut unlock_names = Vec::new();
-        for raw in &scan.unlocks {
+        for raw in &scan.meta.unlocks {
             let normalized = normalize_unlock(raw);
             if normalized.is_empty() {
                 continue;
@@ -182,20 +125,24 @@ pub fn parse_items_dataset(game_path: &Path) -> Result<ParsedItems> {
             "name": "",
             "desc": "",
             "category": category_from_item_path(&scan.identifier),
-            "tradability": scan.tradability,
+            "tradability": match m.movable {
+                Some(true) => "Tradable",
+                Some(false) => "Untradable",
+                None => "",
+            },
             "designer": m.designer,
             "filename": scan.identifier,
             "blueprint": m.blueprint,
             "name_key": m.name.key,
             "desc_key": m.desc.key,
-            "lootbox": scan.lootbox,
-            "decay": scan.decay,
+            "lootbox": m.lootbox,
+            "decay": m.decay,
             "unlocks": unlocks,
         });
         let Value::Object(fields) = fields else { unreachable!() };
         rows.push(ItemRow { id: scan.identifier, fields, name: m.name, desc: m.desc, unlocks: unlock_names });
     }
-    Ok(ParsedItems { game_path: py::path_str_simple(game_path), rows, total_unlocks })
+    Ok(ParsedItems { game_path: py::path_str_simple(game_path), rows, total_unlocks, parse_failures })
 }
 
 impl Localize for ParsedItems {
@@ -222,6 +169,7 @@ impl Localize for ParsedItems {
         let mut manifest = Map::new();
         manifest.insert("game_path".into(), json!(self.game_path));
         manifest.insert("item_count".into(), json!(rows.len()));
+        manifest.insert("parse_failures".into(), json!(self.parse_failures));
         manifest.insert("decoded_names".into(), json!(count(&|r| truthy(&r["name"]))));
         manifest.insert("decoded_descriptions".into(), json!(count(&|r| truthy(&r["desc"]))));
         manifest.insert("decoded_blueprints".into(), json!(count(&|r| truthy(&r["blueprint"]))));
@@ -243,6 +191,5 @@ mod tests {
         assert_eq!(category_from_item_path("item/consumable/gem_box/x"), "Gem Box");
         assert_eq!(category_from_item_path("item/pet/x"), "Ally");
         assert_eq!(category_from_item_path("item/x"), "X");
-        assert_eq!(tradability_from_item_path("item/a/b_notrade"), "Untradable");
     }
 }

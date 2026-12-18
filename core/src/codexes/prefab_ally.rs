@@ -333,6 +333,8 @@ pub fn normalize_blueprint_lookup_key(value: &str) -> String {
 pub struct BlueprintMap {
     pub exact: HashMap<String, String>,
     pub entries: Vec<(String, String)>,
+    /// Designer credits, by the lowercased path of the blueprint without its `[designer]`.
+    pub designers: HashMap<String, String>,
     /// `entries` indexes sorted by key, for prefix ranges.
     sorted: Vec<usize>,
     lens: Vec<usize>,
@@ -343,7 +345,14 @@ impl BlueprintMap {
         let mut sorted: Vec<usize> = (0..entries.len()).collect();
         sorted.sort_by(|&a, &b| entries[a].0.cmp(&entries[b].0));
         let lens = entries.iter().map(|(_, p)| p.chars().count()).collect();
-        BlueprintMap { exact, entries, sorted, lens }
+        BlueprintMap { exact, entries, sorted, lens, designers: HashMap::new() }
+    }
+
+    /// The designer credited on a `name[designer].blueprint` beside this blueprint.
+    pub fn designer_of(&self, blueprint: &str) -> Option<&str> {
+        let path = blueprint.replace('\\', "/").to_lowercase();
+        let path = path.strip_suffix(".blueprint").unwrap_or(&path);
+        self.designers.get(&strip_brackets(path)).map(String::as_str)
     }
 
     /// The first shortest path whose key starts with `prefix`.
@@ -381,13 +390,18 @@ pub fn load_blueprint_path_map(game: &GameFiles) -> Result<Arc<BlueprintMap>> {
             .collect();
         let mut exact = HashMap::with_capacity(rows.len() * 2);
         let mut entries = Vec::with_capacity(rows.len());
+        let mut designers = HashMap::new();
         for [lowered, basename, unbracketed, no_ext, key] in rows.into_iter().flatten() {
+            let designer = extract_designer_from_blueprint(&no_ext);
+            if !designer.is_empty() {
+                designers.entry(strip_brackets(&no_ext.to_lowercase())).or_insert(designer);
+            }
             exact.entry(lowered).or_insert_with(|| no_ext.clone());
             exact.entry(basename).or_insert_with(|| no_ext.clone());
             exact.entry(unbracketed).or_insert_with(|| no_ext.clone());
             entries.push((key, no_ext));
         }
-        Ok(BlueprintMap::new(exact, entries))
+        Ok(BlueprintMap { designers, ..BlueprintMap::new(exact, entries) })
     })
 }
 
