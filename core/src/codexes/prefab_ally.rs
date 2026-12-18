@@ -458,7 +458,7 @@ pub fn load_language_map(game: &GameFiles, locale: &str) -> Result<Arc<LanguageM
         return Ok(Arc::new(LanguageMap::new()));
     }
     let index = game.index(&["languages", locale])?;
-    let files: Vec<&IndexedFile> = index.files.iter().collect();
+    let files: Vec<&IndexedFile> = index.files.iter().filter(|f| f.full_path.to_lowercase().ends_with(".binfab")).collect();
     let blobs = read_files(&files)?;
     let mut archives: Vec<Arc<Vec<u8>>> = Vec::new();
     for b in &blobs {
