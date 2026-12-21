@@ -49,6 +49,5 @@ keystore.properties
 android/keystores/
 *.apk
 
-# Rust / Tauri
+# Rust
 /target/
-src-tauri/gen/

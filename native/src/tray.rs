@@ -16,8 +16,8 @@ thread_local! {
 
 static VISIBLE: AtomicBool = AtomicBool::new(false);
 
-const ICON_32: &[u8] = include_bytes!("../../src-tauri/icons/32x32.png");
-const ICON_128: &[u8] = include_bytes!("../../src-tauri/icons/128x128.png");
+const ICON_32: &[u8] = include_bytes!("../assets/icons/32x32.png");
+const ICON_128: &[u8] = include_bytes!("../assets/icons/128x128.png");
 
 /// RGBA pixels of an embedded 8-bit RGBA PNG.
 fn rgba(png_bytes: &[u8]) -> Option<(Vec<u8>, u32, u32)> {

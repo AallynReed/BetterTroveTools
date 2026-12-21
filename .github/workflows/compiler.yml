@@ -23,11 +23,21 @@ env:
   RELEASE_TAG: ${{ github.event_name == 'release' && github.event.release.tag_name || inputs.tag }}
 
 jobs:
-  windows:
-    name: Windows MSI
-    runs-on: windows-latest
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            exe: btt-native.exe
+            asset: native-windows.zip
+          - os: ubuntu-22.04
+            exe: btt-native
+            asset: native-linux.tar.gz
+    name: ${{ matrix.asset }}
+    runs-on: ${{ matrix.os }}
     permissions:
-      contents: write  # uploads the MSI as a release asset
+      contents: write  # uploads the archive as a release asset
 
     steps:
       - uses: actions/checkout@v7
@@ -38,107 +48,17 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
 
-      - uses: actions/setup-node@v7
-        with:
-          node-version: "26"
-
-      - name: Install the Tauri CLI
-        run: npm ci
-
-      # metadata.json's YYYY.MM.XX[b] isn't semver, and MSI versions cap the major at 255.
-      - name: Derive bundle versions
-        run: node tools/tauri_version.mjs > version.conf.json
-
-      - name: Build the MSI
-        run: npx tauri build --bundles msi --config version.conf.json
-
-      - name: Upload the MSI to the release
-        # The tag goes in through the environment, never through ${{ }} expansion
-        # into the script body.
-        env:
-          GH_TOKEN: ${{ secrets.COMPILER || github.token }}
-        run: |
-          $msi = Get-ChildItem -Path target/release/bundle/msi -Filter *.msi | Select-Object -First 1
-          $name = "BetterTroveTools-$env:RELEASE_TAG-win64.msi"
-          Move-Item -Path $msi.FullName -Destination ".\$name"
-          gh release upload "$env:RELEASE_TAG" "$name" --clobber
-
-  native-windows:
-    name: Windows native preview
-    runs-on: windows-latest
-    permissions:
-      contents: write  # uploads the zip as a release asset
-
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ env.RELEASE_TAG }}
-
-      - uses: dtolnay/rust-toolchain@stable
-
-      - uses: Swatinem/rust-cache@v2
-
-      - name: Build the native app
+      - name: Build the app
         run: cargo build --release -p btt-native
 
-      - name: Zip the app with its resources
-        run: ./native/package.ps1 -Exe target/release/btt-native.exe -Out "BetterTroveTools-$env:RELEASE_TAG-native-preview.zip"
+      - name: Pack the app with its resources
+        shell: pwsh
+        run: ./native/package.ps1 -Exe target/release/${{ matrix.exe }} -Out "BetterTroveTools-$env:RELEASE_TAG-${{ matrix.asset }}"
 
-      - name: Upload the zip to the release
+      - name: Upload the archive to the release
+        # The tag goes in through the environment, never through ${{ }} expansion
+        # into the script body.
+        shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.COMPILER || github.token }}
-        run: gh release upload "$env:RELEASE_TAG" "BetterTroveTools-$env:RELEASE_TAG-native-preview.zip" --clobber
-
-  linux:
-    name: Linux AppImage and deb
-    runs-on: ubuntu-22.04
-    permissions:
-      contents: write  # uploads the bundles as release assets
-
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ env.RELEASE_TAG }}
-
-      - name: Install WebKitGTK and bundling tools
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev patchelf file zsync desktop-file-utils
-
-      - uses: dtolnay/rust-toolchain@stable
-
-      - uses: Swatinem/rust-cache@v2
-
-      - uses: actions/setup-node@v7
-        with:
-          node-version: "26"
-
-      - name: Install the Tauri CLI
-        run: npm ci
-
-      - name: Derive bundle versions
-        run: node tools/tauri_version.mjs > version.conf.json
-
-      - name: Build the AppImage and deb
-        run: npx tauri build --bundles appimage,deb --config version.conf.json
-
-      - name: Embed update info in the AppImage
-        env:
-          APPIMAGE_EXTRACT_AND_RUN: 1  # no FUSE on the runner
-        run: |
-          appimage=$(ls target/release/bundle/appimage/*.AppImage | head -n1)
-          name="BetterTroveTools-$RELEASE_TAG-x86_64.AppImage"
-          curl -fsSL -o appimagetool https://github.com/AppImage/appimagetool/releases/download/1.9.0/appimagetool-x86_64.AppImage
-          chmod +x appimagetool "$appimage"
-          "$appimage" --appimage-extract > /dev/null
-          ARCH=x86_64 ./appimagetool -u "gh-releases-zsync|AallynReed|BetterTroveTools|latest|BetterTroveTools-*-x86_64.AppImage.zsync" squashfs-root "$name"
-          test -f "$name.zsync"
-
-      - name: Upload the bundles to the release
-        env:
-          GH_TOKEN: ${{ secrets.COMPILER || github.token }}
-        run: |
-          appimage="BetterTroveTools-$RELEASE_TAG-x86_64.AppImage"
-          deb=$(ls target/release/bundle/deb/*.deb | head -n1)
-          cp "$deb" "BetterTroveTools-$RELEASE_TAG-linux-amd64.deb"
-          gh release upload "$RELEASE_TAG" "$appimage" "$appimage.zsync" "BetterTroveTools-$RELEASE_TAG-linux-amd64.deb" --clobber
+        run: gh release upload "$env:RELEASE_TAG" "BetterTroveTools-$env:RELEASE_TAG-${{ matrix.asset }}" --clobber

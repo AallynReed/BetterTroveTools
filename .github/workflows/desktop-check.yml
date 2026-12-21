@@ -1,9 +1,9 @@
 name: Desktop build check
-# Tests btt-core and bundles the desktop app on every push and PR, without touching
-# any release. The bundles are kept as workflow artifacts.
+# Tests btt-core and the native app and builds it on every push and PR, without touching
+# any release. The packed app is kept as a workflow artifact.
 on:
   push:
-    branches: [main, tauri-port]
+    branches: [main]
   pull_request:
   workflow_dispatch:
 
@@ -17,43 +17,35 @@ jobs:
       matrix:
         include:
           - os: windows-latest
-            bundles: msi
+            exe: btt-native.exe
+            asset: native-windows.zip
           - os: ubuntu-22.04
-            bundles: appimage,deb
+            exe: btt-native
+            asset: native-linux.tar.gz
     runs-on: ${{ matrix.os }}
 
     steps:
       - uses: actions/checkout@v7
 
-      - name: Install WebKitGTK and bundling tools
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev patchelf file
-
       - uses: dtolnay/rust-toolchain@stable
 
       - uses: Swatinem/rust-cache@v2
 
-      - uses: actions/setup-node@v7
-        with:
-          node-version: "26"
-
-      - run: npm ci
-
       - name: Test btt-core
         run: cargo test -p btt-core
 
-      - name: Bundle
-        run: |
-          node tools/tauri_version.mjs > version.conf.json
-          npx tauri build --bundles ${{ matrix.bundles }} --config version.conf.json
+      - name: Test the native app
+        run: cargo test -p btt-native
+
+      - name: Build the native app
+        run: cargo build --release -p btt-native
+
+      - name: Pack the app with its resources
+        shell: pwsh
+        run: ./native/package.ps1 -Exe target/release/${{ matrix.exe }} -Out "BetterTroveTools-${{ matrix.asset }}"
 
       - uses: actions/upload-artifact@v7
         with:
-          name: bundles-${{ runner.os }}
-          path: |
-            target/release/bundle/msi/*.msi
-            target/release/bundle/appimage/*.AppImage
-            target/release/bundle/deb/*.deb
+          name: native-${{ runner.os }}
+          path: BetterTroveTools-${{ matrix.asset }}
           if-no-files-found: error
