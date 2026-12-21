@@ -4,6 +4,7 @@
   rustPlatform,
   makeWrapper,
   pkg-config,
+  aws-lc,
   wayland,
   libxkbcommon,
   libx11,
@@ -47,7 +48,7 @@ rustPlatform.buildRustPackage (finalAttrs: {
     pkg-config
     makeWrapper
   ];
-  buildInputs = runtimeLibs;
+  buildInputs = runtimeLibs ++ [ aws-lc ];
 
   cargoBuildFlags = [ "-p" "btt-native" ];
 
