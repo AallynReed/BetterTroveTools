@@ -24,9 +24,9 @@ Live game utilities, build planning, mod management, archive tooling, and game�
 
 <!-- Tech stack -->
 ![Rust](https://img.shields.io/badge/Rust-000000?style=for-the-badge&logo=rust&logoColor=white)
-![Tauri](https://img.shields.io/badge/Tauri%202-24C8DB?style=for-the-badge&logo=tauri&logoColor=white)
+![iced](https://img.shields.io/badge/iced-3645FF?style=for-the-badge&logoColor=white)
 ![Vue.js](https://img.shields.io/badge/Vue.js%203-4FC08D?style=for-the-badge&logo=vuedotjs&logoColor=white)
-![Runtime](https://img.shields.io/badge/Runtime-WebView2-0078D6?style=for-the-badge&logo=microsoftedge&logoColor=white)
+![Rendering](https://img.shields.io/badge/Rendering-GPU%20or%20software-0078D6?style=for-the-badge)
 
 <!-- Project meta -->
 ![Localization](https://img.shields.io/badge/Languages-9-orange?style=for-the-badge&logo=googletranslate&logoColor=white)
@@ -63,7 +63,7 @@ Live game utilities, build planning, mod management, archive tooling, and game�
 
 Better Trove Tools is a **local‑first desktop application**: it runs on your own machine, reads your installed Trove game files directly, and only reaches out to the internet for the things that genuinely need it (community content, news, mod downloads, and update checks). Every external request is logged and visible to you in‑app for full transparency.
 
-A native **Rust** backend does the heavy lifting (archive parsing, codex building, mod packaging), and the interface renders in the system webview (**WebView2** on Windows, **WebKitGTK** on Linux) through [Tauri](https://tauri.app) instead of bundling a full browser engine, keeping the download small and the engine security‑patched by the OS.
+The whole desktop app is native **Rust**: the backend (archive parsing, codex building, mod packaging) and the interface, drawn with [iced](https://iced.rs). There is no webview or bundled browser. It renders on the GPU by default, and **Settings** has a switch to use software rendering instead.
 
 There's also a companion website at **[trove.aallyn.net](https://trove.aallyn.net)** — download the app there, or browse the live dashboard, leaderboards, codexes, and mods hub straight from your browser.
 
@@ -181,16 +181,10 @@ Better Trove Tools is engineered to feel instant:
 
 ## Requirements
 
-The desktop app renders its interface in the **Microsoft Edge WebView2 runtime** instead of bundling a browser, keeping the download small and the engine automatically security‑patched.
+- **Windows 10 or 11**, 64-bit. Nothing else to install.
+- **Linux**, x86_64, with X11 or Wayland. See [Install on Linux](#install-on-linux) below.
 
-- **Windows 11** — WebView2 is preinstalled; nothing to do.
-- **Windows 10 and earlier** — usually delivered through Windows Update, and the installer downloads it if it's missing. If the app still reports the runtime as missing, install the free **Evergreen WebView2 Runtime** from Microsoft:
-  - Download page: <https://developer.microsoft.com/microsoft-edge/webview2/>
-  - Direct Evergreen Bootstrapper: <https://go.microsoft.com/fwlink/p/?LinkId=2124703>
-
-WebView2 is a standalone component, so it stays installed even if Microsoft Edge itself is removed.
-
-**Linux** renders through the system **WebKitGTK** (pulled in automatically by the `.deb`, bundled in the AppImage). See [Install on Linux](#install-on-linux) below. Windows remains the primary, fully‑featured target; Linux runs the same UI and tools, with Windows‑only bits (self‑update, the registry‑based auto‑detect) gracefully disabled.
+The app draws with the GPU (DirectX 12 on Windows, Vulkan or OpenGL on Linux). If the GPU can't be used, it falls back to software rendering on its own, and you can turn hardware acceleration off in **Settings**.
 
 ---
 
@@ -209,20 +203,20 @@ The app keeps itself up to date: when a newer release is available it offers a o
 
 ### Build from source
 
-Needs [Rust](https://rustup.rs) (stable) and Node.js. On Linux, also the WebKitGTK dev packages (`libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev` on Debian/Ubuntu).
+Needs [Rust](https://rustup.rs) (stable).
 
 ```bash
-npm ci
-npx tauri dev                    # run the app
-cargo test -p btt-core           # backend tests
-npx tauri build --bundles msi    # or appimage,deb on Linux
+cargo run -p btt-native               # run the app
+cargo test -p btt-core                # backend tests
+cargo test -p btt-native              # app tests
+cargo build --release -p btt-native   # release binary: target/release/BetterTroveTools
 ```
 
-The backend lives in `core/` (`btt-core`, one module per area of the app); the window, tray and IPC in `src-tauri/`. The page keeps calling `eel.<name>(...)()`: `web/js/tauri_bridge.js` carries those calls to `btt-core`.
+The backend lives in `core/` (`btt-core`, one module per area of the app) and the desktop app in `native/` (`btt-native`, one folder per page under `native/src/pages`). The installers are built by the scripts in `native/packaging`. `web/` holds the hosted web app and the Android app, plus the data, translations and images the desktop app ships with.
 
 ### Install on Linux
 
-Download `BetterTroveTools-<version>-linux-x86_64.AppImage` (any distro: `chmod +x` and run) or `BetterTroveTools-<version>-linux-amd64.deb` (Debian/Ubuntu: `sudo apt install ./BetterTroveTools-*.deb`) from the Releases page.
+Download `BetterTroveTools-<version>-x86_64.AppImage` (any distro: `chmod +x` and run) or `BetterTroveTools-<version>-linux-amd64.deb` (Debian/Ubuntu: `sudo apt install ./BetterTroveTools-*.deb`) from the Releases page. `BetterTroveTools-<version>-native-linux.tar.gz` is a portable build: unpack it anywhere and run `BetterTroveTools`.
 
 #### NixOS (flake)
 
@@ -263,9 +257,10 @@ Releases are built automatically by [`.github/workflows/compiler.yml`](.github/w
    gh release create 2026.06.01 --title 2026.06.01 --notes "What changed..."
    ```
    (Or use the Releases page → *Draft a new release*.)
-3. The workflow then attaches the bundles to that release (built by `npx tauri build`):
-   - `BetterTroveTools-<version>-win64.msi` — Windows installer.
-   - `BetterTroveTools-<version>-linux-x86_64.AppImage` and `BetterTroveTools-<version>-linux-amd64.deb` — Linux.
+3. The workflow then attaches the bundles to that release:
+   - `BetterTroveTools-<version>-win64.msi`: Windows installer.
+   - `BetterTroveTools-<version>-x86_64.AppImage` and `BetterTroveTools-<version>-linux-amd64.deb`: Linux.
+   - `BetterTroveTools-<version>-native-windows.zip` and `BetterTroveTools-<version>-native-linux.tar.gz`: portable builds.
 
 The Windows job needs a `COMPILER` repository secret (a token with `contents: write`) to upload assets.
 
@@ -286,11 +281,10 @@ Translations are loaded from `web/assets/locale/` and the active language can be
 | Layer | Technology |
 | --- | --- |
 | **Backend** | Rust (`btt-core`) |
-| **Desktop shell** | [Tauri 2](https://tauri.app) on **WebView2** (Windows) / **WebKitGTK** (Linux) |
-| **Page ↔ backend bridge** | Tauri IPC behind an eel-compatible `eel` object |
-| **Frontend** | Vue 3, vanilla JS, modular CSS |
+| **Desktop app** | [iced](https://iced.rs), rendered with wgpu (GPU) or tiny-skia (software) |
+| **Web and Android app** | Vue 3, vanilla JS, modular CSS, Capacitor |
 | **Game data** | Custom `.tfi` / `.tfa` archive and `.binfab` parsers, Steam library detection |
-| **Packaging** | Tauri bundler (MSI, AppImage, deb) |
+| **Packaging** | WiX (MSI), AppImage, deb, Nix flake |
 
 ---
 
