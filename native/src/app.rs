@@ -15,6 +15,7 @@ use crate::pages::{self, Action, Confirm, Cx, MenuItem, Page, Request, Shared, S
 use crate::ui::icons::Icon;
 use crate::ui::theme::{self, *};
 use crate::ui::widgets::*;
+use crate::update;
 
 const DOCS_URL: &str = "https://trove.aallyn.net/documentation";
 const KEPT_REQUESTS: usize = 50;
@@ -47,11 +48,13 @@ pub struct App {
     request_log: bool,
     palette: Option<Palette>,
     clock: (String, String),
+    update: update::State,
 }
 
 #[derive(Debug, Clone)]
 pub enum Message {
     Wake,
+    Update(update::Message),
     Page(pages::Message),
     Nav(Page),
     ToggleRail,
@@ -128,6 +131,7 @@ impl App {
             request_log: false,
             palette: None,
             clock: server_time(),
+            update: update::State::default(),
         };
         if let Some(tab) = tab {
             app.pages.open_tab(page, &tab);
@@ -324,10 +328,53 @@ impl App {
         if new.font() != old.font() {
             theme::set_font(&new.font());
         }
+        let mut tasks = Vec::new();
         if new.notifications() != old.notifications() {
-            return core::apply_event_notifications(new).map(Message::EventsApplied);
+            tasks.push(core::apply_event_notifications(new).map(Message::EventsApplied));
         }
-        Task::none()
+        let beta_changed = new.flag("beta_builds", false) != old.flag("beta_builds", false);
+        if beta_changed {
+            tasks.push(self.run_update(update::Message::Check { manual: false }));
+        }
+        Task::batch(tasks)
+    }
+
+    fn update_context(&self) -> (String, bool) {
+        (self.shared.metadata.as_ref().map(|m| m.version.clone()).unwrap_or_default(), self.shared.settings.flag("beta_builds", false))
+    }
+
+    fn update_effects(&mut self, task: Task<update::Message>, effects: Vec<update::Effect>) -> Task<Message> {
+        let mut tasks = vec![task.map(Message::Update)];
+        for effect in effects {
+            tasks.push(match effect {
+                update::Effect::Toast(text, tone) => self.toast(text, tone, None),
+                update::Effect::OpenUrl(url) => self.apply(vec![Action::OpenUrl(url)]),
+                update::Effect::ClearCache => update::clear_cache().map(|r| Message::Update(update::Message::CacheCleared(r))),
+                update::Effect::Quit => self.quit(),
+            });
+        }
+        Task::batch(tasks)
+    }
+
+    fn run_update(&mut self, message: update::Message) -> Task<Message> {
+        let (installed, beta) = self.update_context();
+        let (task, effects) = update::update(&mut self.update, message, &update::Context { installed: &installed, beta });
+        self.update_effects(task, effects)
+    }
+
+    /// Seeds the beta opt-in for testers already on a beta, then starts the launch check.
+    fn start_updates(&mut self) -> Task<Message> {
+        let (installed, _) = self.update_context();
+        let seeded = if update::seeds_beta(&self.shared.settings, &installed) {
+            let mut s = self.shared.settings.clone();
+            s.set("beta_builds", serde_json::json!(true));
+            self.save(s)
+        } else {
+            Task::none()
+        };
+        let beta = self.shared.settings.flag("beta_builds", false);
+        let (task, effects) = update::start(&mut self.update, &update::Context { installed: &installed, beta });
+        Task::batch([seeded, self.update_effects(task, effects)])
     }
 
     fn update_page(&mut self, message: pages::Message) -> Task<Message> {
@@ -473,13 +520,17 @@ impl App {
                     Task::none()
                 }
             },
-            Message::Metadata(result) => {
-                match result {
-                    Ok(m) => self.shared.metadata = Some(m),
-                    Err(e) => self.status = Some(e),
+            Message::Metadata(result) => match result {
+                Ok(m) => {
+                    self.shared.metadata = Some(m);
+                    self.start_updates()
                 }
-                Task::none()
-            }
+                Err(e) => {
+                    self.status = Some(e);
+                    Task::none()
+                }
+            },
+            Message::Update(m) => self.run_update(m),
             Message::EventsApplied(result) => {
                 if let Err(e) = result {
                     self.status = Some(e);
@@ -497,6 +548,12 @@ impl App {
                 Task::batch([task, self.apply(actions)])
             }
             Message::Escape => {
+                if self.update.phase.is_some() {
+                    return Task::none();
+                }
+                if self.update.ask.is_some() {
+                    return self.run_update(update::Message::Cancel);
+                }
                 if self.menu.take().is_some() || self.palette.take().is_some() {
                     return Task::none();
                 }
@@ -517,13 +574,13 @@ impl App {
                         _ => Task::none(),
                     };
                 }
-                if self.confirm.is_some() || self.menu.is_some() || self.request_log {
+                if self.confirm.is_some() || self.menu.is_some() || self.request_log || self.update.ask.is_some() || self.update.phase.is_some() {
                     return Task::none();
                 }
                 self.key_to_page(key, modifiers)
             }
             Message::PaletteToggle => {
-                if self.palette.take().is_some() || self.window.is_none() {
+                if self.palette.take().is_some() || self.window.is_none() || self.update.phase.is_some() {
                     return Task::none();
                 }
                 self.menu = None;
@@ -647,6 +704,13 @@ impl App {
             let catcher = mouse_area(Space::new().width(Length::Fill).height(Length::Fill)).on_press(Message::CloseMenu).on_right_press(Message::CloseMenu);
             base = stack![base, opaque(catcher), at_point(menu_card(entries), x, y)].into();
         }
+        if let (Some(ask), Some(offer)) = (&self.update.ask, &self.update.offer) {
+            let (yes, no) = (Message::Update(update::Message::Confirm), Message::Update(update::Message::Cancel));
+            base = match ask {
+                update::Ask::Install => confirm_dialog(base, t("app.install_update"), tf("app.download_and_install_v_version_now_the_a_2231eb", &[("version", offer.version())]), t("app.update_now"), false, yes, no),
+                update::Ask::Failed(e) => confirm_dialog(base, t("app.failed_to_start_self_update"), e.clone(), t("app.open_release"), false, yes, no),
+            };
+        }
         if !self.toasts.is_empty() {
             let cards = self.toasts.iter().map(|toast| {
                 let tone = match toast.tone {
@@ -658,6 +722,9 @@ impl App {
             });
             let col = Column::with_children(cards).spacing(S2).align_x(Alignment::End);
             base = stack![base, container(col).padding(S4).align_right(Length::Fill).align_bottom(Length::Fill)].into();
+        }
+        if let Some(phase) = self.update.phase {
+            base = stack![base, update_overlay(phase)].into();
         }
         crate::ui::pointer::track(base)
     }
@@ -695,7 +762,19 @@ impl App {
 
         let mut header = row![icon_button(Icon::Bars, t("app.collapse_sidebar"), Some(Message::ToggleRail))].spacing(S2).align_y(Alignment::Center);
         if !narrow {
-            header = header.push(column![text(self.name.clone(), FS_BODY, INK, iced::font::Weight::Bold), label(t("native.desktop_app"))]);
+            let sub: Element<'_, Message> = match &self.shared.metadata {
+                Some(m) => {
+                    let clean = if update::is_prerelease(&m.version) { &m.version[..m.version.len() - 1] } else { m.version.as_str() };
+                    let mut r = row![label(format!("v{clean}"))].spacing(S2).align_y(Alignment::Center);
+                    if update::is_beta(&m.version) {
+                        r = r.push(beta_pill());
+                    }
+                    let idle = !self.update.checking() && self.update.phase.is_none();
+                    r.push(icon_button(Icon::RotateLeft, t("app.check_for_updates"), idle.then_some(Message::Update(update::Message::Check { manual: true })))).into()
+                }
+                None => label(t("native.desktop_app")).into(),
+            };
+            header = header.push(column![text(self.name.clone(), FS_BODY, INK, iced::font::Weight::Bold), sub]);
         }
 
         let mut nav = column![
@@ -743,6 +822,9 @@ impl App {
             let clock = card(column![micro(t("app.server_time"), MUTED), label(self.clock.0.clone()), text(self.clock.1.clone(), FS_HEADING, INK, iced::font::Weight::Bold)].spacing(2)).padding([S2, S3]);
             footer = footer.push(clock);
         }
+        if let Some(offer) = &self.update.offer {
+            footer = footer.push(update_button(offer.version(), narrow, self.update.phase.is_none()));
+        }
 
         let width = if narrow { RAIL_NARROW } else { RAIL_WIDE };
         container(column![header, scroll(nav), footer].spacing(S4))
@@ -752,6 +834,41 @@ impl App {
             .style(|_| container::Style { background: Some(Background::Color(PANEL)), ..Default::default() })
             .into()
     }
+}
+
+/// The rail's call to update, in warning ink as the web's pulsing button, without the pulse.
+fn update_button<'a>(version: &str, narrow: bool, enabled: bool) -> Element<'a, Message> {
+    let mut content = row![container(icon(Icon::Download, 18.0, WARNING)).center_x(24).center_y(24)].spacing(S3).align_y(Alignment::Center);
+    if !narrow {
+        content = content.push(text(tf("app.update_v_version", &[("version", version)]), FS_BODY, WARNING, iced::font::Weight::Semibold).width(Length::Fill));
+    }
+    let b = iced::widget::button(content)
+        .width(Length::Fill)
+        .padding([10, 11])
+        .on_press_maybe(enabled.then_some(Message::Update(update::Message::Press)))
+        .style(|_, status| {
+            let hot = matches!(status, iced::widget::button::Status::Hovered | iced::widget::button::Status::Pressed);
+            iced::widget::button::Style {
+                background: Some(Background::Color(alpha(WARNING, if hot { 0.22 } else { 0.12 }))),
+                text_color: WARNING,
+                border: border(if hot { WARNING } else { alpha(WARNING, 0.35) }, RADIUS_SURFACE),
+                ..Default::default()
+            }
+        });
+    tip(b, t("app.a_new_version_is_available_click_to_upda_1d6574"))
+}
+
+/// Covers the window while core downloads and starts the installer; nothing on it can be pressed.
+fn update_overlay<'a>(phase: update::Phase) -> Element<'a, Message> {
+    let (title_id, body_id) = match phase {
+        update::Phase::Downloading => ("app.updating_better_trove_tools", "app.downloading_the_installer_and_preparing_6c20a2"),
+        update::Phase::Installing => ("app.installing_update", "app.closing_the_app_window_and_starting_the_e43133"),
+    };
+    let card = container(column![themed_icon(Icon::Download, 36.0, accent), heading(t(title_id)), body(t(body_id)).color(MUTED).align_x(Alignment::Center)].spacing(S4).align_x(Alignment::Center))
+        .padding(S5)
+        .max_width(520)
+        .style(|theme| container::Style { background: Some(Background::Color(PANEL)), border: border(alpha(accent(theme), 0.28), RADIUS_SURFACE), shadow: MODAL, text_color: Some(INK), ..Default::default() });
+    opaque(iced::widget::center(card).style(|_| container::Style { background: Some(Background::Color(iced::Color::from_rgba(0.0, 0.0, 0.0, 0.7))), ..Default::default() }))
 }
 
 fn at_point<'a>(content: Element<'a, Message>, x: f32, y: f32) -> Element<'a, Message> {

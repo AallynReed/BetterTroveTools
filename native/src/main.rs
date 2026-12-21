@@ -11,6 +11,7 @@ mod pages;
 mod palette;
 mod tray;
 mod ui;
+mod update;
 
 use std::path::PathBuf;
 
