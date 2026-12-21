@@ -5,10 +5,12 @@ use iced::{Alignment, Background, Element, Length, Task};
 use serde_json::{json, Value};
 
 mod api;
+mod events;
+mod repair;
 
 use super::{Action, Cx, Shared};
 use crate::core::{CustomDir, Settings, DEFAULT_ACCENT};
-use api::Folders;
+use api::{Folders, Install, StartError};
 use crate::host::Event;
 use crate::i18n::{self, t, tf};
 use crate::ui::icons::Icon;
@@ -43,7 +45,12 @@ pub struct State {
     dir_problem: Option<String>,
     test_note: Option<(String, bool)>,
     available: Option<bool>,
+    repair: repair::Repair,
+    hydrated: bool,
+    pinned_tab: bool,
 }
+
+const STATE_KEY: &str = "state_settings";
 
 #[derive(Debug, Clone)]
 pub enum Message {
@@ -77,6 +84,18 @@ pub enum Message {
     Tested(Result<bool, String>),
     Restart,
     Available(Result<bool, String>),
+    FolderSaved(Folder, Result<Folders, String>),
+    Event(&'static str, bool),
+    ResetTipsAsk,
+    ResetTips,
+    RepairInstalls(Result<Vec<Install>, String>),
+    RepairInstall(String),
+    RepairDeep(bool),
+    RepairAsk,
+    RepairStart,
+    RepairStarted(Result<(), StartError>),
+    RepairCancel,
+    RepairCancelSent(Result<Value, String>),
 }
 
 pub use crate::ui::widgets::Choice;
@@ -115,7 +134,14 @@ fn folder_task(which: Folder, path: String) -> Task<Message> {
         Folder::Data => api::set_data_dir(path),
         Folder::ModCfgs => api::set_mod_cfgs_path(path),
     }
-    .map(Message::Folders)
+    .map(move |r| Message::FolderSaved(which, r))
+}
+
+/// Drops the `onboarding_*` and `hint_*` preferences so tours and hints show again.
+fn reset_tips(s: &mut Settings) {
+    if let Some(Value::Object(prefs)) = s.raw.get_mut("ui_preferences") {
+        prefs.retain(|k, _| !k.starts_with("onboarding_") && !k.starts_with("hint_"));
+    }
 }
 
 fn last_component(path: &str) -> String {
@@ -126,6 +152,7 @@ pub fn update(state: &mut State, message: Message, cx: &mut Cx) -> Task<Message>
     match message {
         Message::Tab(tab) => {
             state.tab = tab;
+            cx.set_pref(STATE_KEY, json!({ "activeTab": tab_key(tab) }));
             return opened(state, cx);
         }
         Message::Flag(key, on) => cx.edit_settings(|s| s.set(key, json!(on))),
@@ -208,13 +235,16 @@ pub fn update(state: &mut State, message: Message, cx: &mut Cx) -> Task<Message>
             }
         }
         Message::AddSave => {
-            if let Some(form) = state.adding.take() {
-                let mut dirs = cx.shared.settings.custom_dirs();
-                if !form.path.is_empty() && !dirs.iter().any(|d| d.path == form.path) {
+            let mut dirs = cx.shared.settings.custom_dirs();
+            match state.adding.as_ref() {
+                Some(form) if dirs.iter().any(|d| d.path == form.path) => cx.toast_problem(t("settings.this_directory_is_already_in_your_custom_23315c")),
+                Some(form) if !form.path.is_empty() => {
                     let name = if form.name.trim().is_empty() { t("settings.custom_trove") } else { form.name.trim().to_string() };
-                    dirs.push(CustomDir { name, path: form.path });
+                    dirs.push(CustomDir { name, path: form.path.clone() });
                     cx.edit_settings(|s| s.set_custom_dirs(&dirs));
+                    state.adding = None;
                 }
+                _ => {}
             }
         }
         Message::AddCancel => state.adding = None,
@@ -226,7 +256,8 @@ pub fn update(state: &mut State, message: Message, cx: &mut Cx) -> Task<Message>
         }
         Message::RenameSave => {
             if let Some(r) = state.renaming.take() {
-                let dirs: Vec<CustomDir> = cx.shared.settings.custom_dirs().into_iter().map(|d| if d.path == r.path { CustomDir { name: r.name.trim().to_string(), ..d } } else { d }).collect();
+                let name = if r.name.trim().is_empty() { t("settings.custom_trove") } else { r.name.trim().to_string() };
+                let dirs: Vec<CustomDir> = cx.shared.settings.custom_dirs().into_iter().map(|d| if d.path == r.path { CustomDir { name: name.clone(), ..d } } else { d }).collect();
                 cx.edit_settings(|s| s.set_custom_dirs(&dirs));
             }
         }
@@ -246,13 +277,89 @@ pub fn update(state: &mut State, message: Message, cx: &mut Cx) -> Task<Message>
         }
         Message::Tested(result) => {
             state.test_note = match result {
-                Ok(true) => None,
+                Ok(true) => {
+                    cx.toast(t("settings.notifications_test_sent_desktop"));
+                    None
+                }
                 Ok(false) => Some((t("native.test_not_shown"), true)),
                 Err(e) => Some((e, true)),
             }
         }
         Message::Restart => cx.act(Action::Restart),
         Message::Available(r) => state.available = r.ok(),
+        Message::FolderSaved(which, result) => {
+            let (saved, failed) = match which {
+                Folder::Data => ("settings.data_folder_saved", "settings.data_folder_save_failed"),
+                Folder::ModCfgs => ("settings.mod_cfgs_folder_saved", "settings.mod_cfgs_folder_save_failed"),
+            };
+            match result {
+                Ok(f) => {
+                    cx.toast(t(saved));
+                    return update(state, Message::Folders(Ok(f)), cx);
+                }
+                Err(e) => {
+                    state.folder_busy = false;
+                    cx.toast_problem(if e.is_empty() { t(failed) } else { e });
+                }
+            }
+        }
+        Message::Event(key, on) => {
+            let events = events::with(&cx.shared.settings.notifications(), key, on);
+            cx.edit_settings(|s| s.set_notification("events", events));
+        }
+        Message::ResetTipsAsk => cx.confirm(
+            t("settings.reset_onboarding_tips"),
+            t("settings.show_tutorial_hint_chips_again_for_suppo_4aebcf"),
+            t("settings.reset_tips"),
+            false,
+            Message::ResetTips,
+        ),
+        Message::ResetTips => {
+            cx.edit_settings(reset_tips);
+            cx.toast(t("settings.onboarding_tips_have_been_reset_they_wil_dbc086"));
+        }
+        Message::RepairInstalls(result) => match result {
+            Ok(list) => state.repair.set_installs(list),
+            Err(e) => state.repair.load_problem = Some(e),
+        },
+        Message::RepairInstall(path) => {
+            if !state.repair.busy() {
+                state.repair.path = path;
+            }
+        }
+        Message::RepairDeep(on) => {
+            if !state.repair.busy() {
+                state.repair.deep = on;
+            }
+        }
+        Message::RepairAsk => {
+            if let Some(chosen) = state.repair.chosen().filter(|_| !state.repair.busy()) {
+                cx.confirm(
+                    t("settings.repair_install"),
+                    tf("native.repair_confirm", &[("name", &chosen.name)]),
+                    t("settings.repair_start"),
+                    false,
+                    Message::RepairStart,
+                );
+            }
+        }
+        Message::RepairStart => {
+            if state.repair.busy() || state.repair.path.is_empty() {
+                return Task::none();
+            }
+            state.repair.begin();
+            return api::repair_game_install(state.repair.path.clone(), state.repair.deep).map(Message::RepairStarted);
+        }
+        Message::RepairStarted(result) => state.repair.started(result),
+        Message::RepairCancel => {
+            state.repair.cancel();
+            return api::cancel_game_repair().map(Message::RepairCancelSent);
+        }
+        Message::RepairCancelSent(result) => {
+            if result.is_err() {
+                state.repair.cancelling = false;
+            }
+        }
     }
     Task::none()
 }
@@ -261,21 +368,70 @@ pub fn closed(_state: &mut State, _cx: &mut Cx) -> Task<Message> {
     Task::none()
 }
 
-pub fn opened(state: &mut State, _cx: &mut Cx) -> Task<Message> {
+pub fn opened(state: &mut State, cx: &mut Cx) -> Task<Message> {
+    if !state.hydrated {
+        state.hydrated = true;
+        let saved = cx.shared.settings.pref(STATE_KEY).and_then(|v| v.get("activeTab")).and_then(Value::as_str).and_then(tab_of);
+        if let (false, Some(tab)) = (state.pinned_tab, saved) {
+            state.tab = tab;
+        }
+        #[cfg(debug_assertions)]
+        if let Some(stage) = std::env::var("BTT_NATIVE_SETTINGS_REPAIR").ok().filter(|s| !s.is_empty()) {
+            debug_repair(&mut state.repair, &stage);
+            if stage == "confirm" {
+                cx.confirm(t("settings.repair_install"), tf("native.repair_confirm", &[("name", "Glyph")]), t("settings.repair_start"), false, Message::RepairDeep(true));
+            }
+        }
+    }
     match state.tab {
-        Tab::Directories if state.folders.is_none() => api::folder_settings().map(Message::Folders),
+        Tab::Directories => {
+            let mut tasks = Vec::new();
+            if state.folders.is_none() {
+                tasks.push(api::folder_settings().map(Message::Folders));
+            }
+            if state.repair.installs.is_none() {
+                tasks.push(api::repair_installs().map(Message::RepairInstalls));
+            }
+            Task::batch(tasks)
+        }
         Tab::Notifications => api::notifications_available().map(Message::Available),
         _ => Task::none(),
     }
 }
 
-fn tab_of(tab: &str) -> Option<Tab> {
-    match tab {
-        "general" => Some(Tab::General),
-        "directories" => Some(Tab::Directories),
-        "notifications" => Some(Tab::Notifications),
-        _ => None,
+/// Debug builds only: shows the repair section in one state without calling core.
+#[cfg(debug_assertions)]
+fn debug_repair(r: &mut repair::Repair, stage: &str) {
+    r.set_installs(vec![Install { name: "Glyph".into(), path: "Glyph/Games/Trove/Live".into() }, Install { name: "Steam".into(), path: "steamapps/common/Trove/Games/Trove/Live".into() }]);
+    let mut p = api::Progress { stage: "progress".into(), checked: 18_204, total: 41_377, repaired: 3, ..Default::default() };
+    match stage {
+        "none" => r.installs = Some(Vec::new()),
+        "running" => {
+            r.begin();
+            r.started(Ok(()));
+            r.progress(&p);
+        }
+        "done" => {
+            p.stage = "done".into();
+            p.failed = 2;
+            p.errors = vec!["blueprints/x.blueprint: downloaded file failed its checksum".into(), "Trove.cfg: Access is denied. (os error 5)".into()];
+            r.progress(&p);
+        }
+        "failed" => r.started(Err(StartError::Code("GAME_RUNNING".into()))),
+        _ => {}
     }
+}
+
+fn tab_key(tab: Tab) -> &'static str {
+    match tab {
+        Tab::General => "general",
+        Tab::Directories => "directories",
+        Tab::Notifications => "notifications",
+    }
+}
+
+fn tab_of(tab: &str) -> Option<Tab> {
+    [Tab::General, Tab::Directories, Tab::Notifications].into_iter().find(|t| tab_key(*t) == tab)
 }
 
 #[cfg(test)]
@@ -286,11 +442,19 @@ pub fn accepts_tab(tab: &str) -> bool {
 pub fn open_tab(state: &mut State, tab: &str) {
     if let Some(t) = tab_of(tab) {
         state.tab = t;
+        state.pinned_tab = true;
     }
 }
 
-pub fn event(_state: &mut State, _event: &Event, _cx: &mut Cx) -> Task<Message> {
-    Task::none()
+pub fn event(state: &mut State, event: &Event, _cx: &mut Cx) -> Task<Message> {
+    match event.js_arg::<api::Progress>(api::REPAIR_PROGRESS) {
+        Some(Ok(p)) if state.repair.progress(&p) => api::repair_installs().map(Message::RepairInstalls),
+        Some(Err(e)) => {
+            crate::log::warn("settings", e);
+            Task::none()
+        }
+        _ => Task::none(),
+    }
 }
 
 pub fn view<'a>(state: &'a State, shared: &'a Shared) -> Element<'a, Message> {
@@ -391,7 +555,14 @@ fn general<'a>(state: &'a State, s: &Settings) -> Element<'a, Message> {
     let ux = section(
         t("settings.ux_preferences"),
         Some(t("settings.these_controls_help_the_app_explain_itse_e05a64")),
-        vec![flag(s, "hide_beta_features", false, "settings.hide_beta_features", "settings.hide_tools_in_the_sidebar_that_are_still_f580f5")],
+        vec![
+            flag(s, "hide_beta_features", false, "settings.hide_beta_features", "settings.hide_tools_in_the_sidebar_that_are_still_f580f5"),
+            setting(
+                t("settings.reset_onboarding_tips"),
+                t("settings.show_quick_tours_shortcut_reminders_and_6bfdbd"),
+                button(Kind::Secondary, Some(Icon::RotateLeft), t("settings.reset_tips"), Some(Message::ResetTipsAsk)),
+            ),
+        ],
     );
     column![appearance, window, updates, home, mods, ux].spacing(SURFACE_GAP).into()
 }
@@ -466,7 +637,7 @@ fn directories<'a>(state: &'a State, s: &Settings) -> Element<'a, Message> {
             }
         }
     }
-    col = col.push(section(t("settings.repair_install"), None, vec![muted(t("native.repair_not_ported")).into()]));
+    col = col.push(repair::view(&state.repair));
     col.into()
 }
 
@@ -512,11 +683,51 @@ fn notifications<'a>(state: &'a State, s: &Settings) -> Element<'a, Message> {
     if let Some((text, problem)) = &state.test_note {
         rows.push(note(text.clone(), *problem));
     }
-    rows.push(note(t("settings.notifications_close_note_desktop"), false));
     if state.available == Some(false) {
         rows.push(note(t("native.notifications_unavailable"), false));
     }
-    let main = section(t("settings.notifications"), Some(t("settings.notifications_help")), rows);
-    let events = section(t("settings.notifications_events"), None, vec![muted(t("native.events_not_ported")).into()]);
-    column![main, events].spacing(SURFACE_GAP).into()
+    let help = format!("{}\n{}", t("settings.notifications_help"), t("settings.notifications_desktop_note"));
+    let main = section(t("settings.notifications"), Some(help), rows);
+    column![main, event_toggles(s)].spacing(SURFACE_GAP).into()
+}
+
+fn event_toggles<'a>(s: &Settings) -> Element<'a, Message> {
+    let n = s.notifications();
+    let ink = if s.notifications_enabled() { INK } else { MUTED };
+    let mut rows: Vec<Element<'a, Message>> = Vec::new();
+    for (group, keys) in events::CATALOG {
+        let mut col = column![micro(t(group), MUTED)].spacing(S3);
+        for &key in keys {
+            col = col.push(
+                row![body(t(&events::label_id(key))).color(ink).width(Length::Fill), toggle(events::is_on(&n, key), move |on| Message::Event(key, on))]
+                    .spacing(S4)
+                    .align_y(Alignment::Center),
+            );
+        }
+        rows.push(container(col).padding(iced::Padding::ZERO.top(S2)).into());
+    }
+    section(t("settings.notifications_events"), Some(t("settings.notifications_events_help")), rows)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reset_tips_drops_only_hint_and_onboarding_prefs() {
+        let mut s = Settings::default();
+        for key in ["hint_file_manager_search_shortcuts_v1", "onboarding_home", "state_settings"] {
+            s.set_pref(key, json!(true));
+        }
+        reset_tips(&mut s);
+        assert_eq!(s.raw["ui_preferences"], json!({"state_settings": true}));
+    }
+
+    #[test]
+    fn tab_keys_round_trip() {
+        for tab in [Tab::General, Tab::Directories, Tab::Notifications] {
+            assert_eq!(tab_of(tab_key(tab)), Some(tab));
+        }
+        assert_eq!(tab_of("legacy"), None);
+    }
 }
