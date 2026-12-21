@@ -123,6 +123,11 @@ fn facing(q: &Quad, pv: &PartView) -> Option<[V3; 4]> {
 }
 
 pub fn render(scene: &Scene, w: u32, h: u32) -> Picture {
+    render_on(scene, w, h, false)
+}
+
+/// With `clear`, nothing is drawn behind the model and the picture keeps its alpha.
+pub fn render_on(scene: &Scene, w: u32, h: u32, clear: bool) -> Picture {
     let t0 = std::time::Instant::now();
     let (w, h) = fit(w, h);
     let n = (w * h) as usize;
@@ -162,6 +167,7 @@ pub fn render(scene: &Scene, w: u32, h: u32) -> Picture {
         super::camera::normalize([-d[0], -d[1], -d[2]])
     };
     let brdf = scene.brdf.as_deref();
+    let k = [scene.light.sun, scene.light.spec, scene.light.ambient];
     for i in 0..n {
         let id = r.face[i];
         if id == 0 {
@@ -171,12 +177,12 @@ pub fn render(scene: &Scene, w: u32, h: u32) -> Picture {
         let q = &scene.parts[pi].mesh.quads[qi];
         let l = q.look;
         let rgb = [((l.rgb >> 16) & 255) as f32 / 255.0, ((l.rgb >> 8) & 255) as f32 / 255.0, (l.rgb & 255) as f32 / 255.0];
-        let c = shade(brdf, rgb, views[pi].normals[q.face as usize], scene.sun, eye_of(i), l.spec as f32, l.kind >= 2, 1.0);
+        let c = shade(brdf, rgb, views[pi].normals[q.face as usize], scene.sun, eye_of(i), l.spec as f32, l.kind >= 2, 1.0, k);
         r.color[i] = [c[0].clamp(0.0, 1.0), c[1].clamp(0.0, 1.0), c[2].clamp(0.0, 1.0), 1.0];
     }
 
-    for (pi, part) in scene.parts.iter().enumerate() {
-        let pv = &views[pi];
+    for &pi in &scene.glass {
+        let (part, pv) = (&scene.parts[pi], &views[pi]);
         for q in &part.mesh.quads[part.mesh.opaque..] {
             debug_assert!(is_glass(q.look.kind));
             let Some(c) = facing(q, pv) else { continue };
@@ -188,7 +194,7 @@ pub fn render(scene: &Scene, w: u32, h: u32) -> Picture {
                 if z < 0.0 || z > depth[i] {
                     return;
                 }
-                let s = shade(brdf, rgb, n, scene.sun, eye_of(i), 0.0, l.kind >= 2, l.opacity());
+                let s = shade(brdf, rgb, n, scene.sun, eye_of(i), 0.0, l.kind >= 2, l.opacity(), k);
                 blend(&mut color[i], s);
             };
             triangles += polygon(r.w, r.h, &proj, &c, &mut hit);
@@ -204,10 +210,21 @@ pub fn render(scene: &Scene, w: u32, h: u32) -> Picture {
     let mut rgba = vec![0u8; n * 4];
     for i in 0..n {
         let (x, y) = ((i % w as usize) as f32 + 0.5, (i / w as usize) as f32 + 0.5);
-        let bg = backdrop(x, y, w as f32, h as f32);
         let c = r.color[i];
+        if clear {
+            let a = c[3].clamp(0.0, 1.0);
+            for k in 0..3 {
+                rgba[i * 4 + k] = srgb_byte(if a > 0.0 { c[k] / a } else { 0.0 });
+            }
+            rgba[i * 4 + 3] = srgb_byte(a);
+            continue;
+        }
+        let bg = match scene.backdrop {
+            Some(flat) => flat,
+            None => [backdrop(x, y, w as f32, h as f32); 3],
+        };
         for k in 0..3 {
-            rgba[i * 4 + k] = srgb_byte(c[k] + bg * (1.0 - c[3]));
+            rgba[i * 4 + k] = srgb_byte(c[k] + bg[k] * (1.0 - c[3]));
         }
         rgba[i * 4 + 3] = 255;
     }
@@ -307,6 +324,28 @@ mod tests {
         assert!(reds.len() >= 3, "{reds:?}");
         // three visible faces after merging, two triangles each
         assert_eq!(pic.triangles, 6);
+    }
+
+    #[test]
+    fn backdrops_and_the_clear_snapshot() {
+        use super::super::scene::LightCtl;
+        let mesh = Arc::new(build(&cube(), true).0);
+        let mut cam = Camera::default();
+        cam.frame(&Aabb { min: [-0.5; 3], max: [2.5; 3] });
+        let part = || vec![Part { mesh: mesh.clone(), model: super::super::camera::IDENTITY }];
+        let flat = Scene::lit(part(), &cam, Arc::new(Vec::new()), None, false, Default::default(), Some([0.2, 0.4, 0.6]));
+        let pic = render(&flat, 160, 100);
+        assert_eq!(&pic.rgba[..4], &[51, 102, 153, 255]);
+        let clear = render_on(&flat, 160, 100, true);
+        assert_eq!(clear.rgba[3], 0);
+        let o = ((50 * 160 + 80) * 4) as usize;
+        assert_eq!(clear.rgba[o + 3], 255);
+        assert_eq!(&clear.rgba[o..o + 3], &pic.rgba[o..o + 3]);
+        let dim = Scene::lit(part(), &cam, Arc::new(Vec::new()), None, false, LightCtl { intensity: 0.0, ..LightCtl::defaults() }.lighting(), None);
+        let flat_lit = render(&dim, 160, 100);
+        let reds: std::collections::HashSet<u8> = (0..100 * 160).map(|i| &flat_lit.rgba[i * 4..i * 4 + 3]).filter(|c| c[1] < 10 && c[0] > 60).map(|c| c[0]).collect();
+        // with the sun off every face gets the same light
+        assert_eq!(reds.len(), 1, "{reds:?}");
     }
 
     #[test]

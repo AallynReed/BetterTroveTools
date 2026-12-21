@@ -98,6 +98,22 @@ pub struct Doc {
     pub visible: bool,
     pub mov: [i32; 3],
     pub row: V3,
+    /// The slice the current mesh was built with.
+    pub meshed_slice: Option<(usize, i32)>,
+    pub version: i64,
+    /// `(op, label)` from the payload, as `/transform` names them.
+    pub transforms: Vec<(String, String)>,
+    pub align_modes: Vec<(String, String)>,
+    pub creation_types: Vec<String>,
+    /// Its bytes are no longer the archive's copy, so a model save posts them.
+    pub replaced: bool,
+    pub added: bool,
+    pub locked: bool,
+    /// Layer stack: how it lines up with the anchor, and the nudge on top.
+    pub mode: String,
+    pub offset: [i32; 3],
+    /// Every row by its cell, erased ones too, so an add can revive a row.
+    cells: HashMap<[i32; 3], usize>,
     summary: std::sync::Mutex<Option<(u64, Arc<Summary>)>>,
 }
 
@@ -172,8 +188,17 @@ impl Doc {
             .map(|m| (m.get("type").and_then(Value::as_u64).unwrap_or(0) as u16, m.get("w").and_then(Value::as_u64).unwrap_or(0) as u8, m.get("label").and_then(Value::as_str).unwrap_or("").to_string()))
             .collect();
         let occ = Occupancy::build(&vox);
+        let pairs = |k: &str, a: &str, b: &str| -> Vec<(String, String)> {
+            let s = |v: &Value, k: &str| v.get(k).and_then(Value::as_str).unwrap_or("").to_string();
+            p.get(k).and_then(Value::as_array).into_iter().flatten().map(|o| (s(o, a), s(o, b))).collect()
+        };
+        let transforms = pairs("transforms", "op", "label");
+        let align_modes = pairs("align_modes", "mode", "label");
+        let creation_types = p.get("creation_types").and_then(Value::as_array).into_iter().flatten().filter_map(|v| v.as_str().map(String::from)).collect();
+        let mut cells = HashMap::with_capacity(n);
         let mut bounds = Aabb::default();
         for i in 0..n {
+            cells.insert([vox.x[i], vox.y[i], vox.z[i]], i);
             bounds.add([vox.x[i] as f32 - 0.5, vox.y[i] as f32 - 0.5, vox.z[i] as f32 - 0.5]);
             bounds.add([vox.x[i] as f32 + 0.5, vox.y[i] as f32 + 0.5, vox.z[i] as f32 + 0.5]);
         }
@@ -209,7 +234,30 @@ impl Doc {
             mov: [0; 3],
             summary: Default::default(),
             row: [0.0; 3],
+            meshed_slice: None,
+            version: p.get("version").and_then(Value::as_i64).unwrap_or(0),
+            transforms,
+            align_modes,
+            creation_types,
+            replaced: false,
+            added: false,
+            locked: false,
+            mode: "attachment".into(),
+            offset: [0; 3],
+            cells,
         }
+    }
+
+    /// The voxels with everything outside the slice switched off, for the mesher.
+    pub fn sliced(&self, slice: Option<(usize, i32)>) -> Voxels {
+        let mut v = self.vox.clone();
+        if let Some((axis, at)) = slice {
+            let coord = [&v.x, &v.y, &v.z][axis].clone();
+            for (live, c) in v.live.iter_mut().zip(coord) {
+                *live = *live && c == at;
+            }
+        }
+        v
     }
 
     /// Meshes the current voxels; safe on a worker.
@@ -287,8 +335,7 @@ impl Doc {
 
     /// A new voxel, or an erased row at that cell brought back: two rows on one cell would save twice.
     pub fn add(&mut self, c: [i32; 3], p: Paint, batch: &mut Vec<Rec>) -> usize {
-        let existing = self.occ.get(c).or_else(|| (0..self.vox.len()).find(|&i| self.cell(i) == c));
-        if let Some(i) = existing {
+        if let Some(&i) = self.cells.get(&c) {
             batch.push(self.rec(i));
             self.vox.live[i] = true;
             self.vox.rgb[i] = p.rgb;
@@ -312,6 +359,7 @@ impl Doc {
         self.edit.push(true);
         self.paint.push(true);
         self.orig.push(-1);
+        self.cells.insert(c, i);
         self.reshade(i);
         self.occ.set(c, Some(i));
         self.bounds.add([c[0] as f32 - 0.5, c[1] as f32 - 0.5, c[2] as f32 - 0.5]);

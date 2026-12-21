@@ -59,14 +59,18 @@ pub fn brdf(map: Option<&Brdf>, tile: f32, n: V3, l: V3, e: V3) -> V3 {
     [s[0] * k, s[1] * k, s[2] * k]
 }
 
+/// The default strengths: sun, sun specular, ambient.
+#[cfg(test)]
+pub const STRENGTH: [f32; 3] = [SUN, SUN_SPEC, AMBIENT];
+
 /// The whole fragment: unit view-space normal, sun and eye; returns colour and alpha.
 #[allow(clippy::too_many_arguments)]
-pub fn shade(map: Option<&Brdf>, rgb: V3, n: V3, l: V3, e: V3, tile: f32, glow: bool, opacity: f32) -> [f32; 4] {
-    let spec = brdf(map, tile, n, l, e).map(|c| c * SUN_SPEC);
+pub fn shade(map: Option<&Brdf>, rgb: V3, n: V3, l: V3, e: V3, tile: f32, glow: bool, opacity: f32, k: [f32; 3]) -> [f32; 4] {
+    let spec = brdf(map, tile, n, l, e).map(|c| c * k[1]);
     let wrap = (dot(n, l) * 0.7 + 0.3).max(0.0).powf(0.65);
     let mut out = [0.0; 4];
     for i in 0..3 {
-        let lighting = SUN * wrap + spec[i] + AMBIENT;
+        let lighting = k[0] * wrap + spec[i] + k[2];
         let lit = if glow { 1.2 } else { lighting };
         out[i] = rgb[i] * lit;
     }
@@ -85,15 +89,15 @@ mod tests {
     #[test]
     fn a_face_turned_away_settles_at_the_wrap() {
         let l = normalize(SUN_DIR);
-        let lit = shade(None, [1.0; 3], l, l, l, 0.0, false, 1.0);
+        let lit = shade(None, [1.0; 3], l, l, l, 0.0, false, 1.0, STRENGTH);
         assert!((lit[0] - (SUN + AMBIENT)).abs() < 1e-5);
-        let away = shade(None, [1.0; 3], [-l[0], -l[1], -l[2]], l, l, 0.0, false, 1.0);
+        let away = shade(None, [1.0; 3], [-l[0], -l[1], -l[2]], l, l, 0.0, false, 1.0, STRENGTH);
         assert!((away[0] - AMBIENT).abs() < 1e-5);
-        let side = shade(None, [0.5; 3], normalize([l[2], 0.0, -l[0]]), l, l, 0.0, false, 1.0);
+        let side = shade(None, [0.5; 3], normalize([l[2], 0.0, -l[0]]), l, l, 0.0, false, 1.0, STRENGTH);
         assert!((side[0] - 0.5 * (SUN * 0.3f32.powf(0.65) + AMBIENT)).abs() < 1e-4);
-        let glow = shade(None, [0.5; 3], l, l, l, 0.0, true, 1.0);
+        let glow = shade(None, [0.5; 3], l, l, l, 0.0, true, 1.0, STRENGTH);
         assert!((glow[0] - 0.6).abs() < 1e-6);
-        let glass = shade(None, [1.0; 3], l, l, l, 0.0, false, 0.25);
+        let glass = shade(None, [1.0; 3], l, l, l, 0.0, false, 0.25, STRENGTH);
         assert_eq!(glass[3], 0.25);
     }
 

@@ -3,7 +3,8 @@
 struct Blit {
     size: vec2<f32>,
     linear_out: f32,
-    _pad: f32,
+    solid: f32,
+    colour: vec4<f32>,
 };
 
 @group(0) @binding(0) var picture: texture_2d<f32>;
@@ -33,10 +34,10 @@ fn fs(i: Out) -> @location(0) vec4<f32> {
     let c = vec2<f32>(0.5, 0.4) * b.size;
     let far = max(c, b.size - c);
     let t = clamp(length(p - c) / max(length(far), 1.0) / 0.78, 0.0, 1.0);
-    let bg = (30.0 + (18.0 - 30.0) * t) / 255.0;
+    let bg = mix(vec3<f32>((30.0 + (18.0 - 30.0) * t) / 255.0), b.colour.rgb, b.solid);
     let px = vec2<i32>(clamp(p, vec2<f32>(0.0), b.size - 1.0));
     let fg = textureLoad(picture, px, 0);
-    var rgb = fg.rgb + vec3<f32>(bg) * (1.0 - fg.a);
+    var rgb = fg.rgb + bg * (1.0 - fg.a);
     if (b.linear_out > 0.5) {
         rgb = to_linear(rgb);
     }

@@ -226,7 +226,7 @@ impl shader::Pipeline for Pipeline {
         let parts_cap = 64;
         let parts = device.create_buffer(&wgpu::BufferDescriptor { label: Some("btt.blueprint.parts"), size: parts_cap * PART_STRIDE, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
         let parts_group = Pipeline::parts_group(device, &part_layout, &parts);
-        let blit_uniform = device.create_buffer(&wgpu::BufferDescriptor { label: Some("btt.blueprint.blit"), size: 16, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
+        let blit_uniform = device.create_buffer(&wgpu::BufferDescriptor { label: Some("btt.blueprint.blit"), size: 32, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("btt.blueprint.brdf"),
             address_mode_u: wgpu::AddressMode::ClampToEdge,
@@ -339,6 +339,7 @@ impl shader::Primitive for Frame {
         f32s(&mut g, &proj);
         f32s(&mut g, &scene.view);
         f32s(&mut g, &[scene.sun[0], scene.sun[1], scene.sun[2], 0.0]);
+        f32s(&mut g, &[scene.light.sun, scene.light.spec, scene.light.ambient, 0.0]);
         queue.write_buffer(&p.globals, 0, &g);
 
         let n = scene.parts.len() as u64;
@@ -381,8 +382,9 @@ impl shader::Primitive for Frame {
             queue.write_buffer(&p.line_buf.as_ref().unwrap().0, 0, &lb);
         }
 
-        let mut blit = Vec::with_capacity(16);
-        f32s(&mut blit, &[size.0 as f32, size.1 as f32, if p.linear_out { 1.0 } else { 0.0 }, 0.0]);
+        let mut blit = Vec::with_capacity(32);
+        let flat = scene.backdrop.unwrap_or([0.0; 3]);
+        f32s(&mut blit, &[size.0 as f32, size.1 as f32, if p.linear_out { 1.0 } else { 0.0 }, if scene.backdrop.is_some() { 1.0 } else { 0.0 }, flat[0], flat[1], flat[2], 1.0]);
         queue.write_buffer(&p.blit_uniform, 0, &blit);
 
         let target = p.target.as_ref().unwrap();
@@ -401,9 +403,11 @@ impl shader::Primitive for Frame {
                 occlusion_query_set: None,
             });
             pass.set_bind_group(0, &p.globals_group, &[]);
+            let solid: Vec<usize> = (0..scene.parts.len()).collect();
             for glass in [false, true] {
                 pass.set_pipeline(if glass { &p.glass } else { &p.opaque });
-                for (i, part) in scene.parts.iter().enumerate() {
+                for &i in if glass { &scene.glass } else { &solid } {
+                    let part = &scene.parts[i];
                     let Some(m) = p.meshes.get(&part.mesh.id) else { continue };
                     let range = if glass { m.opaque..m.total } else { 0..m.opaque };
                     if range.is_empty() {
@@ -470,5 +474,81 @@ fn readback(device: &wgpu::Device, queue: &wgpu::Queue, tex: &wgpu::Texture, siz
     crate::log::info("blueprint", format!("gpu readback {}x{}: {covered} covered pixels -> {path}", size.0, size.1));
     if let Some(img) = image::RgbaImage::from_raw(size.0, size.1, px) {
         let _ = img.save(path);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::camera::{Aabb, Camera, IDENTITY};
+    use super::super::mesh::{build, Voxels};
+    use super::super::scene::{guide_lines, LightCtl, Part};
+    use super::*;
+    use iced::futures::executor::block_on;
+    use iced::widget::shader::Primitive as _;
+
+    /// A real device draws a lit scene with glass, guide lines and a flat backdrop through
+    /// both shaders; without a graphics card the test has nothing to check.
+    #[test]
+    fn the_card_draws_the_lit_scene_over_a_flat_backdrop() {
+        let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor::default());
+        let Ok(adapter) = block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default())) else { return };
+        if !adapter.get_downlevel_capabilities().is_webgpu_compliant() {
+            return;
+        }
+        let Ok((device, queue)) = block_on(adapter.request_device(&wgpu::DeviceDescriptor::default())) else { return };
+        device.push_error_scope(wgpu::ErrorFilter::Validation);
+
+        let mut v = Voxels::default();
+        for (x, kind, level) in [(0, 0u8, 255u8), (1, 1, 112), (2, 0, 255)] {
+            v.x.push(x);
+            v.y.push(0);
+            v.z.push(0);
+            v.rgb.push(0xd04040);
+            v.kind.push(kind);
+            v.level.push(level);
+            v.spec.push(0);
+            v.live.push(true);
+        }
+        let mesh = Arc::new(build(&v, true).0);
+        let mut cam = Camera::default();
+        cam.frame(&Aabb { min: [-0.5; 3], max: [2.5, 0.5, 0.5] });
+        let light = LightCtl { intensity: 60.0, azimuth: 200.0, elevation: 30.0 }.lighting();
+        let mut lines = Vec::new();
+        guide_lines(light.dir, [1.0, 0.0, 0.0], 1.5, 0.6, &mut lines);
+        let backdrop = [0.2, 0.4, 0.6];
+        let scene = Arc::new(Scene::lit(vec![Part { mesh, model: IDENTITY }], &cam, Arc::new(lines), None, false, light, Some(backdrop)));
+        assert_eq!(scene.glass, vec![0]);
+
+        let format = wgpu::TextureFormat::Rgba8Unorm;
+        let mut p = <Pipeline as shader::Pipeline>::new(&device, &queue, format);
+        let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/native-tests/blueprint");
+        std::fs::create_dir_all(&dir).unwrap();
+        let out = dir.join("gpu_frame.png");
+        let (w, h) = (160u32, 100u32);
+        let frame = Frame { scene };
+        frame.prepare(&mut p, &device, &queue, &Rectangle { x: 0.0, y: 0.0, width: w as f32, height: h as f32 }, &Viewport::with_physical_size(iced::Size::new(w, h), 1.0));
+        let tex = texture(&device, "btt.blueprint.test", (w, h), format, 1, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC);
+        let view = tex.create_view(&Default::default());
+        let mut enc = device.create_command_encoder(&Default::default());
+        {
+            let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: None,
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment { view: &view, depth_slice: None, resolve_target: None, ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store } })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+            });
+            frame.draw(&p, &mut pass);
+        }
+        queue.submit([enc.finish()]);
+        readback(&device, &queue, &tex, (w, h), &out.display().to_string());
+        let err = block_on(device.pop_error_scope());
+        assert!(err.is_none(), "{err:?}");
+        let img = image::open(&out).unwrap().to_rgba8();
+        let corner = img.get_pixel(1, 1).0;
+        let want = backdrop.map(|c| (c * 255.0f32).round() as i32);
+        assert!((0..3).all(|k| (corner[k] as i32 - want[k]).abs() <= 1), "{corner:?}");
+        let centre = img.get_pixel(w / 2, h / 2).0;
+        assert!((0..3).any(|k| (centre[k] as i32 - want[k]).abs() > 8), "the model is missing: {centre:?}");
     }
 }

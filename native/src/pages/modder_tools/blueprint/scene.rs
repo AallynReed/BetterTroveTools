@@ -6,7 +6,7 @@ use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
 use super::camera::{dir, invert, mul, normalize, point, Aabb, Camera, Mat4, V3};
-use super::light::{Brdf, SUN_DIR};
+use super::light::{Brdf, AMBIENT, SUN, SUN_DIR, SUN_SPEC};
 use super::mesh::PartMesh;
 
 #[derive(Debug, Clone)]
@@ -24,12 +24,56 @@ pub struct Line {
     pub depth: bool,
 }
 
+/// The sun: a world direction and the three strengths voxel_mesh.js's uniforms carry.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Lighting {
+    pub dir: V3,
+    pub sun: f32,
+    pub spec: f32,
+    pub ambient: f32,
+}
+
+impl Default for Lighting {
+    fn default() -> Self {
+        Lighting { dir: normalize(SUN_DIR), sun: SUN, spec: SUN_SPEC, ambient: AMBIENT }
+    }
+}
+
+/// The Lighting control's settings: intensity 0 to 100, direction and height in degrees.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LightCtl {
+    pub intensity: f32,
+    pub azimuth: f32,
+    pub elevation: f32,
+}
+
+impl LightCtl {
+    /// `lightControlDefaults`: the settings that reproduce the default sun.
+    pub fn defaults() -> LightCtl {
+        let d = SUN_DIR;
+        let len = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
+        LightCtl { intensity: 100.0, azimuth: (d[0].atan2(d[2]).to_degrees().round() + 360.0) % 360.0, elevation: (d[1] / len).asin().to_degrees().round() }
+    }
+
+    /// `applyControl`: the sun it gives up moves into the ambient term.
+    pub fn lighting(&self) -> Lighting {
+        let t = (self.intensity / 100.0).clamp(0.0, 1.0);
+        let (e, a) = (self.elevation.to_radians(), self.azimuth.to_radians());
+        Lighting { dir: [e.cos() * a.sin(), e.sin(), e.cos() * a.cos()], sun: SUN * t, spec: SUN_SPEC * t, ambient: AMBIENT + SUN * (1.0 - t) }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct Scene {
     pub parts: Vec<Part>,
     pub view: Mat4,
     /// View space, unit length.
     pub sun: V3,
+    pub light: Lighting,
+    /// A flat backdrop in sRGB, or the default gradient.
+    pub backdrop: Option<[f32; 3]>,
+    /// Part indices far to near, the order glass is blended in.
+    pub glass: Vec<usize>,
     pub lines: Arc<Vec<Line>>,
     pub brdf: Option<Arc<Brdf>>,
     pub key: u64,
@@ -38,9 +82,14 @@ pub struct Scene {
 }
 
 impl Scene {
+    #[cfg(test)]
     pub fn new(parts: Vec<Part>, camera: &Camera, lines: Arc<Vec<Line>>, brdf: Option<Arc<Brdf>>, moving: bool) -> Scene {
+        Scene::lit(parts, camera, lines, brdf, moving, Lighting::default(), None)
+    }
+
+    pub fn lit(parts: Vec<Part>, camera: &Camera, lines: Arc<Vec<Line>>, brdf: Option<Arc<Brdf>>, moving: bool, light: Lighting, backdrop: Option<[f32; 3]>) -> Scene {
         let view = camera.view();
-        let sun = normalize(dir(&view, normalize(SUN_DIR)));
+        let sun = normalize(dir(&view, normalize(light.dir)));
         let mut h = std::collections::hash_map::DefaultHasher::new();
         for p in &parts {
             p.mesh.id.hash(&mut h);
@@ -52,7 +101,42 @@ impl Scene {
             l.depth.hash(&mut h);
         }
         brdf.as_ref().map(|b| Arc::as_ptr(b) as usize).hash(&mut h);
-        Scene { parts, view, sun, lines, brdf, key: h.finish(), moving }
+        light.dir.iter().chain([light.sun, light.spec, light.ambient].iter()).for_each(|f| f.to_bits().hash(&mut h));
+        backdrop.map(|c| c.map(f32::to_bits)).hash(&mut h);
+        let glass = glass_order(&parts, &view);
+        Scene { parts, view, sun, light, backdrop, glass, lines, brdf, key: h.finish(), moving }
+    }
+}
+
+/// Parts with glass, furthest first by the view depth of their box's centre, as three.js
+/// sorts transparent objects.
+pub fn glass_order(parts: &[Part], view: &Mat4) -> Vec<usize> {
+    let mut order: Vec<(usize, f32)> = parts.iter().enumerate().filter(|(_, p)| p.mesh.opaque < p.mesh.quads.len()).map(|(i, p)| (i, point(view, p.mesh.bounds.transformed(&p.model).center())[2])).collect();
+    order.sort_by(|a, b| a.1.total_cmp(&b.1));
+    order.into_iter().map(|(i, _)| i).collect()
+}
+
+/// `aimGuide`: five red beams from where the sun is, a head on the middle one, and a
+/// diamond at the far end, drawn over everything.
+pub fn guide_lines(dir: V3, center: V3, radius: f32, intensity: f32, out: &mut Vec<Line>) {
+    let d = normalize(dir);
+    let up = if d[1].abs() > 0.98 { [1.0, 0.0, 0.0] } else { [0.0, 1.0, 0.0] };
+    let u = normalize(super::camera::cross(up, d));
+    let v = super::camera::cross(d, u);
+    let (far, near) = (radius * 2.4, radius * 0.95);
+    let (off, head, mark) = (radius * 0.42, radius * 0.16, radius * 0.17);
+    let at = |t: f32, ou: f32, ov: f32| -> V3 { std::array::from_fn(|k| center[k] + d[k] * t + u[k] * ou + v[k] * ov) };
+    let rgba = rgba(0xff2f2f, 0.3 + 0.65 * intensity.clamp(0.0, 1.0));
+    let mut seg = |a: V3, b: V3| out.push(Line { a, b, rgba, depth: false });
+    for (ou, ov) in [(0.0, 0.0), (off, 0.0), (-off, 0.0), (0.0, off), (0.0, -off)] {
+        seg(at(far, ou, ov), at(near, ou, ov));
+    }
+    let tip = at(near, 0.0, 0.0);
+    seg(tip, std::array::from_fn(|k| tip[k] + d[k] * head + u[k] * head * 0.6));
+    seg(tip, std::array::from_fn(|k| tip[k] + d[k] * head + v[k] * head * 0.6));
+    let m = [at(far, mark, 0.0), at(far, 0.0, mark), at(far, -mark, 0.0), at(far, 0.0, -mark)];
+    for k in 0..4 {
+        seg(m[k], m[(k + 1) % 4]);
     }
 }
 
@@ -165,6 +249,48 @@ mod tests {
         let mut two = Vec::new();
         outline(&[[0, 0, 0], [1, 0, 0], [0, 0, 0]], &IDENTITY, 0xffffff, 1.0, &mut two);
         assert_eq!(two.len(), 2 * 16);
+    }
+
+    #[test]
+    fn the_light_control_opens_on_the_default_sun() {
+        let d = LightCtl::defaults();
+        assert_eq!((d.intensity, d.azimuth, d.elevation), (100.0, 52.0, 48.0));
+        let l = d.lighting();
+        assert!((l.sun - SUN).abs() < 1e-6 && (l.ambient - AMBIENT).abs() < 1e-6);
+        let want = normalize(SUN_DIR);
+        assert!((0..3).all(|k| (l.dir[k] - want[k]).abs() < 0.01), "{:?}", l.dir);
+        let off = LightCtl { intensity: 0.0, ..d }.lighting();
+        assert_eq!((off.sun, off.spec), (0.0, 0.0));
+        assert!((off.ambient - (AMBIENT + SUN)).abs() < 1e-6);
+        let mut g = Vec::new();
+        guide_lines(l.dir, [0.0; 3], 1.0, 1.0, &mut g);
+        assert_eq!(g.len(), 11);
+        assert!(g.iter().all(|line| !line.depth));
+    }
+
+    #[test]
+    fn glass_is_ordered_far_to_near() {
+        use super::super::camera::{translation, Camera};
+        use super::super::mesh::{build, Voxels};
+        let mut v = Voxels::default();
+        for (x, kind) in [(0, 1u8), (1, 0)] {
+            v.x.push(x);
+            v.y.push(0);
+            v.z.push(0);
+            v.rgb.push(0xffffff);
+            v.kind.push(kind);
+            v.level.push(112);
+            v.spec.push(0);
+            v.live.push(true);
+        }
+        let mesh = Arc::new(build(&v, true).0);
+        let solid = { let mut s = v.clone(); s.kind = vec![0, 0]; Arc::new(build(&s, true).0) };
+        let mut cam = Camera::default();
+        cam.frame(&super::super::camera::Aabb { min: [-1.0; 3], max: [1.0; 3] });
+        let back = cam.basis().back;
+        let near = translation(back[0] * 3.0, back[1] * 3.0, back[2] * 3.0);
+        let parts = vec![Part { mesh: mesh.clone(), model: near }, Part { mesh: solid, model: IDENTITY }, Part { mesh, model: IDENTITY }];
+        assert_eq!(glass_order(&parts, &cam.view()), vec![2, 0]);
     }
 
     #[test]

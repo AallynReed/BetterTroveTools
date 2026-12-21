@@ -4,6 +4,8 @@ struct Globals {
     proj: mat4x4<f32>,
     view: mat4x4<f32>,
     sun: vec4<f32>,
+    // sun, sun specular, ambient
+    light: vec4<f32>,
 };
 
 struct Part {
@@ -15,10 +17,6 @@ struct Part {
 @group(0) @binding(1) var brdf_map: texture_2d<f32>;
 @group(0) @binding(2) var brdf_sampler: sampler;
 @group(1) @binding(0) var<uniform> part: Part;
-
-const SUN: f32 = 0.66;
-const SUN_SPEC: f32 = 0.85;
-const AMBIENT: f32 = 0.36;
 
 const NORMALS = array<vec3<f32>, 6>(
     vec3<f32>(1.0, 0.0, 0.0),
@@ -76,8 +74,8 @@ fn fs(i: Out) -> @location(0) vec4<f32> {
         discard;
     }
     let l = g.sun.xyz;
-    let spec = brdf(f32(i.info.y), n, l, e) * SUN_SPEC;
-    let lighting = SUN * pow(max(dot(n, l) * 0.7 + 0.3, 0.0), 0.65) + spec + AMBIENT;
+    let spec = brdf(f32(i.info.y), n, l, e) * g.light.y;
+    let lighting = g.light.x * pow(max(dot(n, l) * 0.7 + 0.3, 0.0), 0.65) + spec + g.light.z;
     let glow = f32(i.info.z & 1u);
     let lit = i.col.rgb * mix(lighting, vec3<f32>(1.2), glow);
     return vec4<f32>(lit, max(max(spec.r, spec.g), max(i.col.a, spec.b)));

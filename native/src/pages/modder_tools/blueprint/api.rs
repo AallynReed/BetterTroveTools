@@ -196,13 +196,82 @@ pub struct Saved {
     pub ignored: i64,
 }
 
-/// One blueprint with its edits, as `/save` builds it.
-pub fn save(file: Upload, edits: Value) -> Task<R<Saved>> {
+/// A form field that owns its value, for posts made on a worker.
+#[derive(Debug, Clone)]
+pub enum Part {
+    Text(&'static str, String),
+    File(&'static str, Upload),
+}
+
+/// A binary answer and what its headers said.
+#[derive(Debug, Clone, Default)]
+pub struct Reply {
+    pub body: Arc<Vec<u8>>,
+    pub summary: Value,
+    pub notes: Vec<String>,
+    pub name: Option<String>,
+    pub ignored: i64,
+}
+
+pub fn send_now(path: &str, parts: &[Part], fallback: &str) -> R<Reply> {
+    let fields: Vec<Field> = parts
+        .iter()
+        .map(|p| match p {
+            Part::Text(k, v) => Field::Text(k, v.clone()),
+            Part::File(k, u) => Field::File(k, u),
+        })
+        .collect();
+    let r = checked(post(&format!("/api/blueprint-editor/{path}"), &fields), fallback)?;
+    let parse = |k: &str| header(&r, k).and_then(|s| serde_json::from_str::<Value>(s).ok());
+    let notes = parse("X-Kiwi-Notes").and_then(|v| v.as_array().cloned()).unwrap_or_default().iter().filter_map(|n| n.as_str().map(String::from)).collect();
+    Ok(Reply {
+        summary: parse("X-Kiwi-Summary").unwrap_or(Value::Null),
+        notes,
+        name: header(&r, "Content-Disposition").and_then(attachment_name),
+        ignored: header(&r, "X-Kiwi-Ignored").and_then(|v| v.parse().ok()).unwrap_or(0),
+        body: Arc::new(r.body),
+    })
+}
+
+fn send(path: &'static str, parts: Vec<Part>, fallback: &'static str) -> Task<R<Reply>> {
+    work("bp-post", move || send_now(path, &parts, fallback))
+}
+
+/// `/transform`: the blueprint turned or mirrored by `ops`.
+pub fn transform_now(parts: &[Part]) -> R<Reply> {
+    send_now("transform", parts, "The model couldn't be turned.")
+}
+
+/// `/flatten`: the stack unioned into one blueprint.
+pub fn flatten(parts: Vec<Part>) -> Task<R<Reply>> {
+    send("flatten", parts, "The layers could not be unioned.")
+}
+
+/// `/export-qb`: a zip of the .qb files.
+pub fn export_qb_now(parts: &[Part]) -> R<Reply> {
+    send_now("export-qb", parts, "The export failed.")
+}
+
+/// `/import-qb`: up to four .qb files compiled into one blueprint.
+pub fn import_qb(parts: Vec<Part>) -> Task<R<Reply>> {
+    send("import-qb", parts, "Those .qb files couldn't be compiled.")
+}
+
+/// `/check`'s report.
+pub fn check(parts: Vec<Part>) -> Task<R<Value>> {
+    work("bp-check", move || serde_json::from_slice(&send_now("check", &parts, "The check couldn't run.")?.body).map_err(|e| e.to_string()))
+}
+
+pub fn write_now(name: &str, bytes: &[u8]) -> R<Option<String>> {
+    write_out(name, bytes)
+}
+
+/// One blueprint and its layers, as `/save` flattens them.
+pub fn save(parts: Vec<Part>, name: String) -> Task<R<Saved>> {
     work("bp-save", move || {
-        let r = checked(post("/api/blueprint-editor/save", &[Field::File("file", &file), Field::Text("edits", edits.to_string())]), "The blueprint couldn't be saved.")?;
-        let ignored = header(&r, "X-Kiwi-Ignored").and_then(|v| v.parse().ok()).unwrap_or(0);
-        let path = write_out(&file.name, &r.body)?;
-        Ok(Saved { path, ignored })
+        let r = send_now("save", &parts, "The blueprint couldn't be saved.")?;
+        let path = write_out(&r.name.unwrap_or(name), &r.body)?;
+        Ok(Saved { path, ignored: r.ignored })
     })
 }
 
@@ -248,11 +317,13 @@ mod tests {
     use super::*;
 
     /// Paint, erase and add on a real blueprint, save through `/save`, and read the result
-    /// back: what the Save button posts, short of the Save As dialog. Skipped without a game install.
+    /// back: what the Save button posts, short of the Save As dialog. Needs
+    /// `BTT_TROVE_BLUEPRINTS` set to an extracted blueprints folder.
     #[test]
+    #[ignore]
     fn edits_survive_a_save() {
-        let path = std::path::Path::new("C:/Program Files (x86)/Glyph/Games/Trove/Live/extracted/blueprints/c_c_raptor_baby_body.blueprint");
-        let Ok(up) = read_file(path.into()) else { return };
+        let Some(dir) = std::env::var_os("BTT_TROVE_BLUEPRINTS") else { return };
+        let Ok(up) = read_file(std::path::Path::new(&dir).join("c_c_raptor_baby_body.blueprint")) else { return };
         let mut d = super::super::doc::Doc::from_payload(up.clone(), &inspect_now(&up).unwrap(), String::new(), None);
         let mut b = Vec::new();
         assert!(d.apply(0, Some(0x123456), None, &mut b));
@@ -271,6 +342,40 @@ mod tests {
         // a save re-centres the grid when it grows, so find cells by colour rather than place
         assert!(after.vox.rgb.contains(&0x123456));
         assert!(after.vox.rgb.contains(&0xabcdef));
+    }
+
+    /// A three-voxel .qb compiled to a blueprint and exported back as the four .qb files.
+    #[test]
+    fn qb_round_trips_through_core() {
+        let mut qb: Vec<u8> = vec![1, 1, 0, 0];
+        for v in [0u32, 1, 0, 0, 1] {
+            qb.extend_from_slice(&v.to_le_bytes());
+        }
+        qb.push(1);
+        qb.push(b'm');
+        for v in [3u32, 1, 1] {
+            qb.extend_from_slice(&v.to_le_bytes());
+        }
+        qb.extend_from_slice(&[0u8; 12]);
+        for c in [[255u8, 0, 0], [0, 255, 0], [0, 0, 255]] {
+            qb.extend_from_slice(&[c[0], c[1], c[2], 255]);
+        }
+        let file = Upload { name: "t.qb".into(), bytes: Arc::new(qb) };
+        let r = send_now("import-qb", &[Part::File("files", file)], "").unwrap();
+        assert!(r.summary.is_object(), "{:?}", r.summary);
+        let bp = Upload { name: "t.blueprint".into(), bytes: r.body };
+        let v = inspect_now(&bp).unwrap();
+        let rgb: Vec<i64> = v["rgb"].as_array().unwrap().iter().map(|x| x.as_i64().unwrap()).collect();
+        assert_eq!(rgb.len(), 3);
+        for c in [0xff0000, 0x00ff00, 0x0000ff] {
+            assert!(rgb.contains(&c), "{rgb:?}");
+        }
+        let out = send_now("export-qb", &[Part::File("file", bp), Part::Text("edits", "[]".into())], "").unwrap();
+        assert_eq!(out.name.as_deref(), Some("t_qb.zip"));
+        assert_eq!(&out.body[..2], b"PK");
+        for name in ["t.qb", "t_a.qb", "t_s.qb", "t_t.qb"] {
+            assert!(out.body.windows(name.len()).any(|w| w == name.as_bytes()), "{name} missing");
+        }
     }
 
     #[test]
