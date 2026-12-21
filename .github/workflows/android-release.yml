@@ -67,12 +67,6 @@ jobs:
       - name: Sync app version into the web build
         run: cp metadata.json web/metadata.json
 
-      # The Blueprint Editor is desktop-only; keep its three.js/editor assets out of the APK.
-      - name: Drop desktop-only assets from the web build
-        run: |
-          rm -rf web/js/modder_tools/blueprint_editor
-          rm -f web/lib/three.min.js web/css/modder_tools/blueprint_editor.css web/views/modder_tools/qb_editor.html
-
       # cap sync copies the web/ build into the native project and regenerates
       # the Capacitor plugin glue (both are git-ignored / not committed).
       - name: Sync web build into the Android project

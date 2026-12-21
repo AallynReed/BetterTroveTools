@@ -1,9 +1,7 @@
 /**
  * Live feed — one place every view learns that something changed.
  *
- * Desktop: the Python backend (backend/live_feed.py) holds a single SSE
- * connection to the API and pushes each frame in through `receive_live_event`.
- * Web build: the browser opens the same stream itself with EventSource.
+ * The browser opens the API's event stream with EventSource.
  *
  * Views fetch once when they mount and then subscribe, instead of re-polling on
  * a timer. `LiveFeed.on(type, handler)` returns an unsubscribe function, `'*'`
@@ -71,29 +69,6 @@
         }
     };
 
-    // --- desktop: frames arrive from the Python backend ---------------------
-    const hasEelBridge = !!window.eel && typeof window.eel.expose === 'function' && !window.BTT_WEB_MODE;
-    if (hasEelBridge) {
-        window.receive_live_event = (type, data) => ingest(type, data);
-        eel.expose(window.receive_live_event, 'receive_live_event');
-
-        // A page reload drops everything this module knew while the backend's
-        // connection kept running, so seed from its snapshot rather than waiting
-        // for the next push (chaos moves weekly — that could be days).
-        document.addEventListener('DOMContentLoaded', async () => {
-            try {
-                const response = await eel.get_live_feed_status()();
-                const data = (response && (response.data || response)) || {};
-                setConnected(!!data.connected);
-                Object.entries(data.events || {}).forEach(([type, payload]) => ingest(type, payload));
-            } catch (err) {
-                /* backend not up yet — the first real push seeds us instead */
-            }
-        });
-        return;
-    }
-
-    // --- web build: connect straight to the stream --------------------------
     // EventSource reconnects on its own; nothing to schedule here.
     if (typeof EventSource !== 'function') return;
     let source = null;

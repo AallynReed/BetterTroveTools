@@ -1,5 +1,5 @@
 // --- Client info helpers ----------------------------------------------------
-// Used by the About page's sysInfoStrShort/Full when we're NOT on desktop. The
+// Used by the About page's sysInfoStrShort/Full. The
 // goal is browser/device facts (what's actually running the app), not the host
 // the page was served from. We blend three sources:
 //   - User-Agent parsing for the broad OS+browser+engine ID (works everywhere)
@@ -97,7 +97,7 @@ const collectClientInfo = async () => {
         screen: screenStr,
         cores: navigator.hardwareConcurrency || '',
         memory_gb: navigator.deviceMemory || '',
-        platform: capPlatform ? `Capacitor ${capPlatform}` : (window.BTT_WEB_MODE ? 'Web' : ''),
+        platform: capPlatform ? `Capacitor ${capPlatform}` : 'Web',
     };
 };
 
@@ -166,21 +166,7 @@ document.addEventListener('about_loaded', async () => {
                     // parses the conventional-commit prefix, and caches the result
                     // for 30 min so users don't trip GitHub's 60/hr unauth limit.
                     // One call replaces the previous two.
-                    //
-                    // Transport: BTT_Kiwi.get when present (Android / web mode →
-                    // CapacitorHttp on native bypasses CORS for the WebView's
-                    // https://localhost origin), else plain fetch — fine on the
-                    // hosted web (*.aallyn.net) and on desktop eel (http://localhost
-                    // origins, both allowlisted by the API).
-                    const path = 'btt/changelog';
-                    let data;
-                    if (window.BTT_Kiwi && typeof window.BTT_Kiwi.get === 'function') {
-                        data = await window.BTT_Kiwi.get(path);
-                    } else {
-                        const resp = await fetch(`https://api.aallyn.net/v1/${path}`, { bttLabel: t('about.fetching_changelog_commits') });
-                        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-                        data = await resp.json();
-                    }
+                    const data = await window.BTT_Kiwi.get('btt/changelog');
 
                     if (data && data.rate_limited) {
                         changelogError.value = t('about.changelog_rate_limited');
@@ -236,34 +222,20 @@ document.addEventListener('about_loaded', async () => {
                 } catch (e) {}
 
                 try {
-                    // Desktop (eel-backed) reports the user's real OS/CPU from
-                    // Python's `platform` module. On web/Android that call would
-                    // either fail outright (Android: no eel) or — worse — hit
-                    // the hosted web's /api/eel/ shim and report the SERVER's
-                    // host info, not the user's. Branch on BTT_WEB_MODE so we
-                    // gather from `navigator` + Capacitor in those cases.
-                    if (!window.BTT_WEB_MODE && window.eel && typeof window.eel.get_system_info === 'function') {
-                        const sysInfo = await eel.get_system_info()();
-                        if (sysInfo && !sysInfo.error) {
-                            sysInfoStrFull.value = `\nOS: ${sysInfo.os} ${sysInfo.os_release} (${sysInfo.architecture})\nProcessor: ${sysInfo.processor}`;
-                            sysInfoStrShort.value = `${sysInfo.os} ${sysInfo.os_release} | ${sysInfo.processor}`;
-                        }
-                    } else {
-                        const ci = await collectClientInfo();
-                        const osLine = [ci.os, ci.os_release].filter(Boolean).join(' ');
-                        sysInfoStrShort.value = [osLine, ci.browser].filter(Boolean).join(' | ');
+                    const ci = await collectClientInfo();
+                    const osLine = [ci.os, ci.os_release].filter(Boolean).join(' ');
+                    sysInfoStrShort.value = [osLine, ci.browser].filter(Boolean).join(' | ');
 
-                        const lines = [];
-                        if (osLine) lines.push(`OS: ${osLine}${ci.architecture ? ' (' + ci.architecture + ')' : ''}`);
-                        if (ci.model)      lines.push(`Device: ${ci.model}`);
-                        if (ci.browser)    lines.push(`Browser: ${ci.browser}`);
-                        if (ci.engine)     lines.push(`Engine: ${ci.engine}`);
-                        if (ci.screen)     lines.push(`Screen: ${ci.screen}`);
-                        if (ci.cores)      lines.push(`CPU cores: ${ci.cores}`);
-                        if (ci.memory_gb)  lines.push(`Memory: ~${ci.memory_gb} GB`);
-                        if (ci.platform)   lines.push(`Platform: ${ci.platform}`);
-                        sysInfoStrFull.value = lines.length ? '\n' + lines.join('\n') : '';
-                    }
+                    const lines = [];
+                    if (osLine) lines.push(`OS: ${osLine}${ci.architecture ? ' (' + ci.architecture + ')' : ''}`);
+                    if (ci.model)      lines.push(`Device: ${ci.model}`);
+                    if (ci.browser)    lines.push(`Browser: ${ci.browser}`);
+                    if (ci.engine)     lines.push(`Engine: ${ci.engine}`);
+                    if (ci.screen)     lines.push(`Screen: ${ci.screen}`);
+                    if (ci.cores)      lines.push(`CPU cores: ${ci.cores}`);
+                    if (ci.memory_gb)  lines.push(`Memory: ~${ci.memory_gb} GB`);
+                    if (ci.platform)   lines.push(`Platform: ${ci.platform}`);
+                    sysInfoStrFull.value = lines.length ? '\n' + lines.join('\n') : '';
                 } catch (e) {}
 
                 try {

@@ -14,7 +14,6 @@
 @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
 
 .modder-tools-container { width: 100%; max-width: none; margin: 0; box-sizing: border-box; animation: fadeIn var(--dur) var(--t-ease); }
-.modder-tools-header { border-bottom: 1px solid var(--border-color); }
 
 .tabs-container { display: flex; flex-direction: column; gap: var(--t-4); }
 .tab-buttons { display: flex; gap: var(--control-gap); border-bottom: 1px solid var(--border-color); padding-bottom: 10px; }
@@ -27,36 +26,6 @@
 .tab-btn:focus-visible { outline: 2px solid var(--accent-blue); outline-offset: 2px; }
 .tab-btn .beta-label { margin-left: var(--t-1); }
 
-/* Online-management tabs (Mods / Modpacks). They read as a distinct "your
-   online stuff" group. That grouping used to be an inset 2px accent bar down
-   the left edge — a coloured edge stripe, which DESIGN.md bans outright — so it
-   is now carried by a faint accent tint plus an accent-tinted border on all
-   four sides, quieter than the active tab but unmistakably a set. */
-.tab-buttons .tab-btn-cloud {
-    background: rgba(var(--accent-rgb), 0.07);
-    border-color: rgba(var(--accent-rgb), 0.3);
-    color: var(--text-main);
-}
-.tab-buttons .tab-btn-cloud:hover {
-    background: rgba(var(--accent-rgb), 0.12);
-}
-.tab-buttons .tab-btn-cloud.active {
-    background: rgba(var(--accent-rgb), 0.14);
-    color: var(--accent-blue);
-    border-color: rgba(var(--accent-rgb), 0.45);
-}
-
-/* Signed-out pseudo-tab — inviting but quiet; a dashed accent border signals
-   "do this to unlock more". It's not a real tab (never gets .active). */
-.tab-buttons .tab-btn-signin {
-    border: 1px dashed rgba(var(--accent-rgb), 0.5);
-    color: var(--accent-blue);
-    background: rgba(var(--accent-rgb), 0.04);
-}
-.tab-buttons .tab-btn-signin:hover {
-    background: rgba(var(--accent-rgb), 0.12);
-    border-color: var(--accent-blue);
-}
 .tab-btn:hover .beta-label,
 .tab-btn.active .beta-label {
     border-color: rgba(var(--beta-rgb), 0.4);
@@ -69,15 +38,6 @@
 .tool-panel { background: var(--bg-panel); border: 1px solid var(--border-color); }
 .tool-panel h3 { margin-bottom: var(--t-1); color: var(--text-main); }
 .help-text { color: var(--text-muted); font-size: var(--t-fs-label); margin-bottom: var(--t-4); }
-/* Column gap, not a control gap: the two halves are distinct groups, so they
-   sit a full surface gap apart rather than the 10px used inside a toolbar. */
-.edit-tmod-layout { display: flex; gap: var(--surface-gap); align-items: flex-start; }
-.edit-tmod-toolbar { display: flex; justify-content: space-between; align-items: center; gap: var(--t-3); margin-bottom: var(--t-3); }
-.edit-tmod-actions { display: inline-flex; gap: var(--t-2); align-items: center; }
-.form-label-with-action { display: flex !important; align-items: center; justify-content: space-between; gap: var(--control-gap); }
-.form-label-with-action .icon-btn-small { flex: 0 0 auto; }
-.edit-tmod-file-removed td { opacity: 0.55; text-decoration: line-through; }
-.edit-tmod-file-removed td:last-child { text-decoration: none; opacity: 1; }
 .form-group { margin-bottom: var(--t-3); }
 .form-group label { display: block; margin-bottom: var(--t-1); color: var(--text-main); font-size: var(--t-fs-label); font-weight: 500; }
 .form-group input[type="text"] { width: 100%; padding: 10px var(--t-3); background: var(--bg-dark); border: 1px solid var(--border-color); color: var(--text-main); border-radius: var(--radius-control); outline: none; transition: border-color var(--dur) var(--t-ease); }
@@ -109,142 +69,15 @@ textarea:focus, select:focus { border-color: var(--accent-blue); }
 textarea::placeholder { color: var(--text-placeholder); }
 
 .execute-btn { width: 100%; margin-top: var(--t-3); font-size: var(--t-fs-body); padding: var(--t-3); display: flex; justify-content: center; gap: var(--t-2); }
-.build-split-layout { display: flex; gap: var(--surface-gap); align-items: flex-start; }
-.build-left-col { flex: 0 0 250px; }
-.build-right-col { flex: 1; min-width: 0; }
-.form-row { display: flex; }
-
-/* Dropzone. The dashed rim was 2px; borders here are always 1px, and dashes
-   already read as "drop something in me" without the extra weight. */
-.mod-preview-picker { position: relative; width: 100%; aspect-ratio: 400 / 230; background: var(--bg-dark); border: 1px dashed var(--border-color); border-radius: var(--radius-control); overflow: hidden; cursor: pointer; transition: border-color var(--dur) var(--t-ease); }
-.mod-preview-picker:hover { border-color: var(--accent-blue); }
-.mod-preview-picker img { width: 100%; height: 100%; object-fit: cover; display: block; }
-/* A wash over the user's image, not app chrome — so it stays a plain black
-   scrim rather than a surface token. */
-.preview-overlay { position: absolute; bottom: 0; left: 0; right: 0; background: rgba(0, 0, 0, 0.7); color: var(--text-main); padding: 10px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--t-1); opacity: 0; transition: opacity var(--dur) var(--t-ease); }
-.mod-preview-picker:hover .preview-overlay { opacity: 1; }
-
-/* Build TMod: file source (folder or dropped files) and its list. */
-.build-source { display: flex; flex-direction: column; gap: var(--t-2); margin-bottom: var(--t-3); }
-.build-source-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--t-2); }
-.build-source-head label { margin: 0; }
-.build-source-head > label:first-child { margin-right: auto; }
-.build-type-filter { display: inline-flex; align-items: center; gap: var(--t-2); color: var(--text-muted); font-size: var(--t-fs-label); cursor: pointer; }
-.build-type-filter input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent-blue); cursor: pointer; }
-.build-type-filter:hover { color: var(--text-main); }
-.build-source-switch { display: inline-flex; gap: var(--t-1); padding: var(--t-1); background: var(--bg-dark); border: 1px solid var(--border-color); border-radius: var(--radius-control); }
-.build-source-switch button { display: inline-flex; align-items: center; gap: var(--t-2); background: transparent; border: 1px solid transparent; color: var(--text-muted); padding: var(--t-1) var(--t-3); border-radius: var(--radius-control); font-size: var(--t-fs-label); font-weight: 600; cursor: pointer; transition: background-color var(--dur) var(--t-ease), color var(--dur) var(--t-ease), border-color var(--dur) var(--t-ease); }
-.build-source-switch button:hover { color: var(--text-main); background: var(--bg-hover); }
-.build-source-switch button.active { background: rgba(var(--accent-rgb), 0.14); color: var(--accent-blue); border-color: rgba(var(--accent-rgb), 0.45); }
-.build-source-switch button:focus-visible { outline: 2px solid var(--accent-blue); outline-offset: 2px; }
-.build-source .input-row { gap: var(--t-2); }
-.build-source .input-row input[readonly] { flex: 1; min-width: 0; cursor: pointer; }
-.build-source-hint { margin: 0; display: flex; align-items: center; gap: var(--t-2); color: var(--text-muted); font-size: var(--t-fs-label); }
-.build-source-hint.is-error { color: var(--danger-ink); }
-.build-watch-dot { flex: none; width: 6px; height: 6px; border-radius: var(--radius-pill); background: var(--success); }
-
-.build-file-list { position: relative; max-height: 250px; overflow-y: auto; border: 1px solid var(--border-color); border-radius: var(--radius-surface); background: var(--bg-panel); transition: border-color var(--dur) var(--t-ease); }
-.build-file-list table { width: 100%; border-collapse: collapse; text-align: left; font-size: var(--t-fs-body); }
-.build-file-list thead { background: var(--bg-dark); position: sticky; top: 0; z-index: 1; }
-.build-file-list th { padding: var(--t-2) var(--t-3); border-bottom: 1px solid var(--border-color); }
-.build-file-list td { padding: var(--t-2) var(--t-3); border-bottom: 1px solid var(--border-color); }
-.build-file-list tbody tr:hover { background: var(--bg-hover); }
-.build-file-list.is-drop-target { border-color: var(--accent-blue); border-style: dashed; }
-.build-file-count { margin-left: var(--t-1); color: var(--text-muted); font-weight: 400; font-variant-numeric: tabular-nums; }
-.build-file-cell { color: var(--text-main); }
-.build-file-path { display: flex; align-items: center; gap: var(--t-2); }
-.build-path-input { flex: 1; min-width: 0; padding: 2px var(--t-2); margin-left: calc(-1 * var(--t-2)); background: transparent; border: 1px solid transparent; border-radius: var(--radius-control); color: var(--text-main); font: inherit; transition: border-color var(--dur) var(--t-ease), background-color var(--dur) var(--t-ease); }
-.build-path-input:hover { border-color: var(--border-color); }
-.build-path-input:focus { outline: none; border-color: var(--accent-blue); background: var(--bg-dark); }
-.build-file-tag { flex: none; padding: 1px var(--t-2); border: 1px solid var(--border-color); border-radius: var(--radius-pill); color: var(--text-muted); font-size: var(--t-fs-micro); font-weight: 800; letter-spacing: 1px; text-transform: uppercase; }
-.build-file-source { display: block; max-width: 100%; padding: 0; background: none; border: none; color: var(--text-muted); font: inherit; font-size: var(--t-fs-label); text-align: left; word-break: break-all; cursor: pointer; }
-.build-file-source:hover { color: var(--text-main); text-decoration: underline; }
-.build-file-list td.build-file-empty { padding: var(--t-5) var(--t-3); text-align: center; color: var(--text-muted); border-bottom: none; }
-.build-file-empty i { display: block; margin-bottom: var(--t-2); font-size: var(--t-fs-h2); }
-.build-file-list tbody tr:has(.build-file-empty):hover { background: transparent; }
-.build-drop-overlay { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--t-2); background: rgba(var(--accent-rgb), 0.08); color: var(--accent-blue); font-weight: 600; pointer-events: none; z-index: 2; }
-.build-drop-overlay i { font-size: var(--t-fs-h2); }
-
-.build-problems { margin-top: var(--t-2); padding: var(--t-2) var(--t-3); border: 1px solid rgba(var(--warning-rgb), 0.35); border-radius: var(--radius-control); background: rgba(var(--warning-rgb), 0.06); font-size: var(--t-fs-label); }
-.build-problems summary { display: flex; flex-wrap: wrap; align-items: center; gap: var(--t-2); color: var(--warning-ink); cursor: pointer; }
-.build-problems ul { margin: var(--t-2) 0 0; padding-left: var(--t-5); color: var(--text-muted); max-height: 120px; overflow-y: auto; word-break: break-all; }
-.build-problem-tag { color: var(--warning-ink); }
-.edit-tmod-check-cell { width: 36px; padding: 10px 0 10px 10px; border-bottom: 1px solid var(--border-color); vertical-align: middle; }
-.edit-tmod-check-cell input { margin: 0; accent-color: var(--accent-blue); }
-.build-conflict-hint { margin: var(--t-2) 0 0; color: var(--text-muted); }
-.build-conflict-name { color: var(--text-main); font-weight: 600; }
 
 .icon-btn-small { background: transparent; border: none; color: var(--text-muted); cursor: pointer; padding: var(--t-1); transition: color var(--dur) var(--t-ease); }
 .icon-btn-small:hover { color: var(--text-main); }
 /* Red as text needs the lighter ink: --danger is 4.4:1 on panel and fails AA. */
 .icon-btn-small.danger:hover { color: var(--danger-ink); }
-#build-files-table tbody tr:hover { background: var(--bg-hover); }
-#build-files-table td { padding: var(--t-2) var(--t-3); border-bottom: 1px solid var(--border-color); }
-
-.software-badge { background-color: var(--bg-dark); color: var(--text-main); border: 1px solid var(--border-color); padding: var(--t-2) var(--t-3); border-radius: var(--radius-control); font-size: var(--t-fs-body); font-weight: 500; display: inline-flex; align-items: center; gap: var(--t-2); transition: background-color var(--dur) var(--t-ease), border-color var(--dur) var(--t-ease), color var(--dur) var(--t-ease), transform var(--dur) var(--t-ease); text-decoration: none; cursor: pointer; }
-/* Accent means "primary action / current / live". A row of third-party links is
-   none of those, so the glyphs stay structural. */
-.software-badge i { color: var(--text-muted); }
-.software-badge:hover { border-color: var(--accent-blue); background-color: var(--bg-hover); color: var(--text-main); transform: translateY(-1px); }
-
-/* The developer's own tools: a fixed gold, not the accent, so it reads the same whatever colour the user picks. */
-.software-badge.is-author { border-color: rgba(var(--author-gold-rgb), 0.55); background-color: rgba(var(--author-gold-rgb), 0.06); }
-.software-badge.is-author i { color: var(--author-gold); }
-.software-icon { width: 20px; height: 20px; flex: none; border-radius: var(--radius-control); object-fit: contain; }
-.software-author-star { font-size: var(--t-fs-micro); }
-.software-badge.is-author:hover { border-color: var(--author-gold); background-color: rgba(var(--author-gold-rgb), 0.12); }
-
-.sw-price-tag { font-size: var(--t-fs-micro); font-weight: 800; text-transform: uppercase; padding: var(--t-1) var(--t-2); border-radius: var(--radius-pill); margin-left: auto; letter-spacing: 1px; }
-.sw-price-tag.free { background-color: rgba(var(--success-rgb), 0.15); color: var(--success-ink); border: 1px solid rgba(var(--success-rgb), 0.3); }
-.sw-price-tag.paid { background-color: rgba(var(--warning-rgb), 0.15); color: var(--warning-ink); border: 1px solid rgba(var(--warning-rgb), 0.3); }
-/* On hover the tag goes solid. White on a semantic fill is ~1.8:1, so the ink
-   flips dark the same way --accent-ink does on the accent. */
-.software-badge:hover .sw-price-tag.free { background-color: var(--success); color: var(--bg-dark); }
-.software-badge:hover .sw-price-tag.paid { background-color: var(--warning); color: var(--bg-dark); }
-
-.remove-preview-btn {
-    position: absolute;
-    top: var(--t-2);
-    right: var(--t-2);
-    background: rgba(0, 0, 0, 0.65);
-    color: var(--text-main);
-    border: none;
-    border-radius: var(--radius-control);
-    /* Optical: a 26px square keeps the button clear of the 400x230 thumbnail's
-       corner without covering the image. Not a scale value. */
-    width: 26px;
-    height: 26px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    cursor: pointer;
-    z-index: 5;
-    transition: background-color var(--dur) var(--t-ease), transform var(--dur-fast) var(--t-ease);
-}
-
-.remove-preview-btn:hover {
-    background: var(--danger);
-    transform: scale(1.1);
-}
-
-@media (max-width: 1100px) {
-    .build-split-layout, .edit-tmod-layout { flex-wrap: wrap; }
-    .build-left-col { flex: 1 1 100%; max-width: 420px; }
-    .build-right-col { flex: 1 1 100%; }
-    .form-row { flex-wrap: wrap; }
-}
 
 @media (max-width: 900px) {
     .tab-buttons { flex-wrap: wrap; }
     .input-row { flex-wrap: wrap; }
-}
-
-#modder-tools-file-manager-host .file-manager-container {
-    padding: 0;
-}
-
-#modder-tools-file-manager-host .tabs-container {
-    gap: 0;
 }
 
 /* Reduced motion: state still changes, it just stops moving. Tabs and rows keep
@@ -255,14 +88,7 @@ textarea::placeholder { color: var(--text-placeholder); }
         animation: none;
     }
 
-    .tab-btn,
-    .software-badge,
-    .remove-preview-btn {
+    .tab-btn {
         transition-duration: 0.01ms;
-    }
-
-    .software-badge:hover,
-    .remove-preview-btn:hover {
-        transform: none;
     }
 }

@@ -1919,79 +1919,6 @@
 
 /* ===== Home v2 layout additions ===== */
 
-.home-whats-new {
-    display: flex;
-    align-items: center;
-    gap: var(--t-3);
-    padding: var(--t-2) var(--t-3);
-    border: 1px solid rgba(var(--accent-rgb), 0.22);
-    background: rgba(var(--accent-rgb), 0.08);
-    border-radius: var(--radius-surface);
-    margin-bottom: var(--t-5);
-    font-size: var(--t-fs-body);
-    color: var(--text-muted);
-}
-.home-whats-new-icon {
-    color: var(--accent-blue);
-    font-size: var(--icon-optical);
-}
-.home-whats-new-body {
-    display: flex;
-    align-items: center;
-    gap: var(--t-2);
-    flex: 1;
-    min-width: 0;
-    cursor: pointer;
-    padding: 2px 0;
-    border-radius: var(--radius-control);
-}
-.home-whats-new-body:hover,
-.home-whats-new-body:focus-visible {
-    color: var(--text-main);
-}
-/* This is a role="link" with tabindex="0"; `outline: none` used to remove its
-   only keyboard affordance and the :focus-visible rule above changed colour
-   alone. Keyboard focus is not optional (DESIGN.md > Buttons > Focus). */
-.home-whats-new-body:focus-visible {
-    outline: 2px solid var(--accent-blue);
-    outline-offset: 2px;
-}
-.home-whats-new-tag {
-    font-size: var(--t-fs-micro);
-    font-weight: 800;
-    text-transform: uppercase;
-    letter-spacing: 1px;
-    color: var(--accent-blue);
-    background: rgba(var(--accent-rgb), 0.14);
-    border: 1px solid rgba(var(--accent-rgb), 0.32);
-    padding: 2px var(--t-2);
-    border-radius: var(--radius-pill);
-}
-.home-whats-new-text {
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-}
-.home-whats-new-dismiss {
-    background: transparent;
-    border: 0;
-    color: var(--text-muted);
-    cursor: pointer;
-    font-size: var(--t-fs-h2);
-    line-height: 1;
-    padding: var(--t-1) var(--t-2);
-    border-radius: var(--radius-control);
-    transition: background-color var(--dur-fast) var(--t-ease), color var(--dur-fast) var(--t-ease);
-}
-.home-whats-new-dismiss:hover {
-    color: var(--text-main);
-    background: var(--bg-hover);
-}
-.home-whats-new-dismiss:focus-visible {
-    outline: 2px solid var(--accent-blue);
-    outline-offset: 2px;
-}
-
 /* Support-the-project nudge — sits below "What's New" if present, above the
    Quick Tools section. Designed to read as a soft recommendation, not a CTA
    that competes with anything functional. */
@@ -3242,55 +3169,7 @@
 }
 .giveaway-enter-btn i { font-size: var(--icon-optical); opacity: 0.85; }
 
-/* "Sign in to enter" variant — accent (not amber) so it reads as a different
-   action than a real entry. */
-.giveaway-enter-btn.is-signin {
-    border-color: rgba(var(--accent-rgb), 0.55);
-    background: rgba(var(--accent-rgb), 0.2);
-    color: var(--accent-blue);
-}
-.giveaway-enter-btn.is-signin:hover,
-.giveaway-enter-btn.is-signin:focus-visible {
-    background: rgba(var(--accent-rgb), 0.3);
-    border-color: var(--accent-blue);
-}
-/* "Entered" confirmation — green, non-interactive. */
-.giveaway-enter-btn.is-entered {
-    border-color: rgba(var(--success-rgb), 0.5);
-    background: rgba(var(--success-rgb), 0.18);
-    color: var(--success-ink);
-    cursor: default;
-}
-.giveaway-enter-btn.is-entered:hover { transform: none; color: var(--success-ink); }
 .giveaway-enter-btn:disabled { opacity: 0.5; cursor: not-allowed; }
-
-/* Sign-in hint banner at the top of the giveaway modal (desktop, logged out). */
-.giveaway-signin-hint {
-    display: flex;
-    align-items: center;
-    gap: var(--t-3);
-    margin-bottom: var(--t-4);
-    padding: var(--t-3) var(--surface-padding);
-    border-radius: var(--radius-surface);
-    border: 1px solid rgba(var(--accent-rgb), 0.35);
-    background: rgba(var(--accent-rgb), 0.07);
-    color: var(--text-main);
-    font-size: var(--t-fs-body);
-    cursor: pointer;
-    transition: background-color var(--dur-fast) var(--t-ease), border-color var(--dur-fast) var(--t-ease);
-}
-.giveaway-signin-hint:hover { background: rgba(var(--accent-rgb), 0.13); border-color: var(--accent-blue); }
-.giveaway-signin-hint:focus-visible { outline: 2px solid var(--accent-blue); outline-offset: 2px; }
-.giveaway-signin-hint > i { color: var(--accent-blue); font-size: var(--t-fs-h2); }
-.giveaway-signin-hint > span:first-of-type { flex: 1; }
-.giveaway-signin-hint-cta {
-    flex-shrink: 0;
-    font-weight: 700;
-    color: var(--accent-blue);
-    border: 1px solid rgba(var(--accent-rgb), 0.5);
-    border-radius: var(--radius-pill);
-    padding: var(--t-1) var(--t-3);
-}
 
 /* Tile-embedded variant: smaller padding so the tile keeps its compact
    height when the button replaces the chevron, and a flex-shrink:0 so a
@@ -3346,7 +3225,6 @@
     .home-giveaway-tile,
     .home-giveaway-chevron,
     .giveaway-enter-btn,
-    .giveaway-signin-hint,
     .home-section,
     .home-section-drop-line,
     .schedule-slot {

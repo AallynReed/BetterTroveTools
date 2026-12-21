@@ -5,8 +5,7 @@
     <div class="tabs-container">
         <div class="tab-buttons">
             <button class="tab-btn" :class="{ active: activeTab === 'general' }" @click="activeTab = 'general'"><i class="fa-solid fa-sliders"></i> <span>{{ t('settings.general') }}</span></button>
-            <button v-if="!isWebMode" class="tab-btn" :class="{ active: activeTab === 'directories' }" @click="activeTab = 'directories'"><i class="fa-solid fa-folder-tree"></i> <span>{{ t('settings.directories') }}</span></button>
-            <button v-if="isNative || isDesktopNotify" class="tab-btn" :class="{ active: activeTab === 'notifications' }" @click="activeTab = 'notifications'"><i class="fa-solid fa-bell"></i> <span>{{ t('settings.notifications') }}</span></button>
+            <button v-if="isNative" class="tab-btn" :class="{ active: activeTab === 'notifications' }" @click="activeTab = 'notifications'"><i class="fa-solid fa-bell"></i> <span>{{ t('settings.notifications') }}</span></button>
         </div>
 
         <div class="tab-content" :class="{ active: activeTab === 'general' }">
@@ -37,7 +36,7 @@
                 <div style="display: flex; align-items: center; justify-content: space-between; margin-top: var(--t-4);">
                     <div>
                         <div style="color: var(--text-main); font-weight: 500; font-size: var(--t-fs-body);">{{ t('settings.ui_size') }}</div>
-                        <div style="color: var(--text-muted); font-size: var(--t-fs-label); margin-top: var(--t-1);">{{ t('settings.ui_size_desc') }}<span v-if="!isWebMode && !isNative"> {{ t('settings.ui_size_shortcut_hint') }}</span></div>
+                        <div style="color: var(--text-muted); font-size: var(--t-fs-label); margin-top: var(--t-1);">{{ t('settings.ui_size_desc') }}</div>
                     </div>
                     <select v-model.number="settings.ui_scale" @change="saveGeneralSettings" style="background: var(--bg-dark); border: 1px solid var(--border-color); color: var(--text-main); border-radius: var(--radius-control); padding: var(--t-2) var(--t-3); cursor: pointer; min-width: 180px; outline: none;">
                         <option :value="1.5">150%</option>
@@ -56,21 +55,7 @@
                 </div>
             </div>
 
-            <div v-if="!isWebMode && !isNative" class="settings-section">
-                <h3>{{ t('settings.window_behavior') }}</h3>
-                <div style="display: flex; align-items: center; justify-content: space-between; margin-top: var(--t-4);">
-                    <div>
-                        <div style="color: var(--text-main); font-weight: 500; font-size: var(--t-fs-body);">{{ t('settings.close_to_tray') }}</div>
-                        <div style="color: var(--text-muted); font-size: var(--t-fs-label); margin-top: var(--t-1);">{{ t('settings.close_to_tray_desc') }}</div>
-                    </div>
-                    <label class="switch">
-                        <input type="checkbox" v-model="settings.close_to_tray" @change="saveGeneralSettings">
-                        <span class="slider round"></span>
-                    </label>
-                </div>
-            </div>
-
-            <div v-if="!isWebMode || isNative" class="settings-section">
+            <div v-if="isNative" class="settings-section">
                 <h3>{{ t('settings.updates') }}</h3>
                 <div style="display: flex; align-items: center; justify-content: space-between; margin-top: var(--t-4);">
                     <div>
@@ -118,30 +103,6 @@
                 </div>
             </div>
             
-            <div v-if="!isWebMode" class="settings-section">
-                <h3>{{ t('settings.mod_manager_preferences') }}</h3>
-                <div style="display: flex; align-items: center; justify-content: space-between; margin-top: var(--t-4);">
-                    <div>
-                        <div style="color: var(--text-main); font-weight: 500; font-size: var(--t-fs-body);">{{ t('settings.auto_fix_mod_names') }}</div>
-                        <div style="color: var(--text-muted); font-size: var(--t-fs-label); margin-top: var(--t-1);">{{ t('settings.keeps_local_mod_filenames_aligned_with_t_1760b6') }}</div>
-                    </div>
-                    <label class="switch">
-                        <input type="checkbox" v-model="settings.auto_fix_names" @change="saveGeneralSettings">
-                        <span class="slider round"></span>
-                    </label>
-                </div>
-                <div style="display: flex; align-items: center; justify-content: space-between; margin-top: var(--t-4);">
-                    <div>
-                        <div style="color: var(--text-main); font-weight: 500; font-size: var(--t-fs-body);">{{ t('settings.show_mod_preview_on_info_side') }}</div>
-                        <div style="color: var(--text-muted); font-size: var(--t-fs-label); margin-top: var(--t-1);">{{ t('settings.shows_thumbnails_directly_on_each_mod_ca_61f774') }}</div>
-                    </div>
-                    <label class="switch">
-                        <input type="checkbox" v-model="settings.show_mod_preview_on_info_side" @change="saveGeneralSettings">
-                        <span class="slider round"></span>
-                    </label>
-                </div>
-            </div>
-
             <div class="settings-section">
                 <h3>{{ t('settings.ux_preferences') }}</h3>
                 <p class="settings-help-text">{{ t('settings.these_controls_help_the_app_explain_itse_e05a64') }}</p>
@@ -166,153 +127,12 @@
 
         </div>
 
-        <div v-if="!isWebMode" class="tab-content" :class="{ active: activeTab === 'directories' }">
-            <div class="settings-section">
-                <h3>{{ t('settings.custom_game_directories') }}</h3>
-                <p class="settings-help-text">{{ t('settings.add_custom_trove_installations_here_they_c088d8') }}</p>
-                
-                <div class="custom-dirs-list">
-                    <div v-if="customDirs.length === 0" class="placeholder-box" style="padding: var(--t-3);">{{ t('settings.no_custom_directories_added') }}</div>
-                    <div v-else v-for="(dir, idx) in customDirs" :key="idx" class="custom-dir-item">
-                        <div style="display: flex; flex-direction: column; overflow: hidden; margin-right: var(--t-4);">
-                            <span style="font-weight: 600; font-size: var(--t-fs-body); margin-bottom: var(--t-1); color: var(--text-main);">{{ dir.name }}</span>
-                            <span class="dir-path" :title="dir.path">{{ dir.path }}</span>
-                        </div>
-                        <div style="display: flex; gap: var(--t-2);">
-                            <button class="primary-btn edit-dir-btn" style="padding: var(--t-2) var(--t-3);" @click="openEditModal(dir)"><i class="fa-solid fa-pen"></i></button>
-                            <button class="danger-btn remove-dir-btn" @click="removeDir(dir.path)"><i class="fa-solid fa-trash"></i></button>
-                        </div>
-                    </div>
-                </div>
-                
-                <button class="primary-btn" @click="openAddModal" style="margin-top: var(--t-4);">
-                    <i class="fa-solid fa-folder-plus"></i> <span>{{ t('settings.add_custom_directory') }}</span>
-                </button>
-            </div>
-
-                <!-- Data folder. Stored outside settings.json (that file lives inside
-                     the folder being pointed at) and only offered where the platform
-                     allows it -- Windows shares %APPDATA%/Trove with the game. -->
-                <div v-if="folders.data_dir.supported" class="settings-section">
-                    <h3>{{ t('settings.data_folder') }}</h3>
-                    <p class="settings-help-text">{{ t('settings.data_folder_help') }}</p>
-
-                    <div style="margin-top: var(--t-4);">
-                        <div style="color: var(--text-muted); font-size: var(--t-fs-label);">{{ t('settings.folder_currently_using') }}</div>
-                        <div :title="folders.data_dir.current" style="margin-top: var(--t-1); color: var(--text-main); font-size: var(--t-fs-body); word-break: break-all;">{{ folders.data_dir.current }}</div>
-                    </div>
-
-                    <div style="margin-top: var(--t-4);">
-                        <label style="display: block; margin-bottom: var(--t-1); color: var(--text-muted); font-size: var(--t-fs-label);">{{ t('settings.folder_custom_location') }}</label>
-                        <div style="display: flex; gap: var(--control-gap);">
-                            <input type="text" v-model="dataDirPath" :disabled="folders.data_dir.from_env" style="flex-grow: 1; padding: var(--t-2) var(--t-3); background: var(--bg-dark); border: 1px solid var(--border-color); color: var(--text-main); border-radius: var(--radius-control); outline: none;" :placeholder="folders.data_dir.default">
-                            <button class="secondary-btn" @click="browseDataDir" :disabled="folders.data_dir.from_env || folderBusy.browseData">
-                                <template v-if="!folderBusy.browseData"><i class="fa-solid fa-folder-open"></i> <span>{{ t('common.browse') }}</span></template>
-                                <template v-else><i class="fa-solid fa-spinner fa-spin"></i></template>
-                            </button>
-                        </div>
-                    </div>
-
-                    <div style="display: flex; gap: var(--control-gap); margin-top: var(--t-3); flex-wrap: wrap;">
-                        <button class="primary-btn" @click="saveDataDir" :disabled="folders.data_dir.from_env || folderBusy.saveData">
-                            <template v-if="!folderBusy.saveData">{{ t('common.save') }}</template>
-                            <template v-else><i class="fa-solid fa-spinner fa-spin"></i> {{ t('common.saving') }}</template>
-                        </button>
-                        <button class="ghost-btn" @click="resetDataDir" :disabled="folders.data_dir.from_env || folderBusy.saveData || !folders.data_dir.override">
-                            <i class="fa-solid fa-rotate-left"></i> <span>{{ t('settings.folder_use_default') }}</span>
-                        </button>
-                    </div>
-
-                    <p class="settings-help-text" style="margin-top: var(--t-3);">{{ t('settings.data_folder_restart_note') }}</p>
-                    <p v-if="folders.data_dir.from_env" class="settings-help-text">{{ t('settings.data_folder_env_note', { name: folders.data_dir.env_var }) }}</p>
-                </div>
-
-                <!-- Mod config folder. An ordinary settings.json key, unlike the data
-                     folder -- the game reads .cfg files from its own AppData, which
-                     under Proton sits inside the Wine prefix. -->
-                <div class="settings-section">
-                    <h3>{{ t('settings.mod_cfgs_folder') }}</h3>
-                    <p class="settings-help-text">{{ t('settings.mod_cfgs_folder_help') }}</p>
-
-                    <div style="margin-top: var(--t-4);">
-                        <div style="color: var(--text-muted); font-size: var(--t-fs-label);">{{ t('settings.folder_currently_using') }}</div>
-                        <div :title="folders.mod_cfgs.current" style="margin-top: var(--t-1); color: var(--text-main); font-size: var(--t-fs-body); word-break: break-all;">{{ folders.mod_cfgs.current }}</div>
-                    </div>
-
-                    <div style="margin-top: var(--t-4);">
-                        <label style="display: block; margin-bottom: var(--t-1); color: var(--text-muted); font-size: var(--t-fs-label);">{{ t('settings.folder_custom_location') }}</label>
-                        <div style="display: flex; gap: var(--control-gap);">
-                            <input type="text" v-model="modCfgsPath" style="flex-grow: 1; padding: var(--t-2) var(--t-3); background: var(--bg-dark); border: 1px solid var(--border-color); color: var(--text-main); border-radius: var(--radius-control); outline: none;" :placeholder="folders.mod_cfgs.default">
-                            <button class="secondary-btn" @click="browseModCfgs" :disabled="folderBusy.browseCfgs">
-                                <template v-if="!folderBusy.browseCfgs"><i class="fa-solid fa-folder-open"></i> <span>{{ t('common.browse') }}</span></template>
-                                <template v-else><i class="fa-solid fa-spinner fa-spin"></i></template>
-                            </button>
-                        </div>
-                    </div>
-
-                    <div style="display: flex; gap: var(--control-gap); margin-top: var(--t-3); flex-wrap: wrap;">
-                        <button class="primary-btn" @click="saveModCfgs" :disabled="folderBusy.saveCfgs">
-                            <template v-if="!folderBusy.saveCfgs">{{ t('common.save') }}</template>
-                            <template v-else><i class="fa-solid fa-spinner fa-spin"></i> {{ t('common.saving') }}</template>
-                        </button>
-                        <button class="ghost-btn" @click="resetModCfgs" :disabled="folderBusy.saveCfgs || !folders.mod_cfgs.override">
-                            <i class="fa-solid fa-rotate-left"></i> <span>{{ t('settings.folder_use_default') }}</span>
-                        </button>
-                    </div>
-
-                    <p class="settings-help-text" style="margin-top: var(--t-3);">{{ t('settings.mod_cfgs_folder_note') }}</p>
-                </div>
-
-                <!-- Re-downloads missing or damaged game files from Trion's patch server. -->
-                <div v-if="repair.available" class="settings-section">
-                    <h3>{{ t('settings.repair_install') }}</h3>
-                    <p class="settings-help-text">{{ t('settings.repair_install_help') }}</p>
-
-                    <div v-if="repairInstallOptions.length === 0" class="placeholder-box" style="padding: var(--t-3);">{{ t('settings.repair_no_installs') }}</div>
-                    <template v-else>
-                        <div class="repair-field">
-                            <label class="repair-label">{{ t('settings.repair_install_label') }}</label>
-                            <custom-vue-select v-model="repair.path" :options="repairInstallOptions" :translate-options="false" :disabled="repair.phase !== 'idle'"></custom-vue-select>
-                        </div>
-
-                        <div class="settings-action-row repair-deep-row">
-                            <div>
-                                <div class="repair-row-title">{{ t('settings.repair_deep_check') }}</div>
-                                <div class="repair-row-help">{{ t('settings.repair_deep_check_help') }}</div>
-                            </div>
-                            <label class="switch">
-                                <input type="checkbox" v-model="repair.deep" :disabled="repair.phase !== 'idle'" :aria-label="t('settings.repair_deep_check')">
-                                <span class="slider round"></span>
-                            </label>
-                        </div>
-
-                        <div class="repair-actions">
-                            <button v-if="repair.phase !== 'running'" class="primary-btn" @click="startRepair" :disabled="!repair.path || repair.phase !== 'idle'">
-                                <i class="fa-solid" :class="repair.phase === 'starting' ? 'fa-spinner fa-spin' : 'fa-screwdriver-wrench'"></i> <span>{{ t('settings.repair_start') }}</span>
-                            </button>
-                            <button v-else class="secondary-btn" @click="cancelRepair" :disabled="repair.cancelling">
-                                <i class="fa-solid fa-xmark"></i> <span>{{ t('settings.repair_cancel') }}</span>
-                            </button>
-                        </div>
-
-                        <div v-if="repair.phase === 'running'" class="repair-progress" role="progressbar" :aria-label="t('settings.repair_install')" aria-valuemin="0" aria-valuemax="100" :aria-valuenow="repairPercent">
-                            <div class="repair-progress-fill" :style="{ transform: 'scaleX(' + (repairPercent / 100) + ')' }"></div>
-                        </div>
-                        <p v-if="repair.message" class="repair-status" :class="'is-' + repair.tone" aria-live="polite">{{ repair.message }}</p>
-                        <ul v-if="repair.phase === 'idle' && repair.errors.length" class="repair-errors">
-                            <li v-for="err in repair.errors" :key="err">{{ err }}</li>
-                        </ul>
-                    </template>
-                </div>
-        </div>
-
         <!-- Notifications tab (Android only). Rendered from notifyRegistry so adding
              a rotation only needs a registry entry in js/notifications.js + i18n keys. -->
-        <div v-if="isNative || isDesktopNotify" class="tab-content" :class="{ active: activeTab === 'notifications' }">
+        <div v-if="isNative" class="tab-content" :class="{ active: activeTab === 'notifications' }">
             <div class="settings-section">
                 <h3>{{ t('settings.notifications') }}</h3>
                 <p class="settings-help-text">{{ t('settings.notifications_help') }}</p>
-                <p v-if="isDesktopNotify && !isNative" class="settings-help-text">{{ t('settings.notifications_desktop_note') }}</p>
 
                 <div style="display: flex; align-items: center; justify-content: space-between; margin-top: var(--t-4);">
                     <div>
@@ -368,8 +188,7 @@
                         <i class="fa-solid fa-rotate"></i> <span>{{ t('settings.notifications_refresh') }}</span>
                     </button>
                 </div>
-                <p v-if="isNative" class="settings-help-text" style="margin-top: var(--t-3);">{{ t('settings.notifications_close_note') }}</p>
-                <p v-else class="settings-help-text" style="margin-top: var(--t-3);">{{ t('settings.notifications_close_note_desktop') }}</p>
+                <p class="settings-help-text" style="margin-top: var(--t-3);">{{ t('settings.notifications_close_note') }}</p>
             </div>
 
             <div v-if="isNative" class="settings-section" :style="{ opacity: settings.notifications.enabled ? 1 : 0.5, pointerEvents: settings.notifications.enabled ? 'auto' : 'none' }">
@@ -434,76 +253,6 @@
                     </div>
                 </div>
             </div>
-
-            <!-- Desktop (SSE) per-event notifications. Each toggle maps to a live
-                 TroveAPI event; the backend subscribes to the stream and raises a
-                 tray notification for the enabled ones. -->
-            <div v-if="isDesktopNotify && !isNative" class="settings-section" :style="{ opacity: settings.notifications.enabled ? 1 : 0.5, pointerEvents: settings.notifications.enabled ? 'auto' : 'none' }">
-                <h3>{{ t('settings.notifications_events') }}</h3>
-                <p class="settings-help-text">{{ t('settings.notifications_events_help') }}</p>
-                <template v-for="group in desktopEventCatalog" :key="group.groupKey">
-                    <div style="margin-top: var(--t-4); margin-bottom: var(--t-1); color: var(--accent-blue); font-weight: 800; font-size: var(--t-fs-micro); text-transform: uppercase; letter-spacing: 1px;">{{ t(group.groupKey) }}</div>
-                    <div v-for="item in group.items" :key="item.key" style="display: flex; align-items: center; justify-content: space-between; margin-top: var(--t-3);">
-                        <div style="color: var(--text-main); font-size: var(--t-fs-body);">{{ t(item.labelKey) }}</div>
-                        <label class="switch">
-                            <input type="checkbox" v-model="settings.notifications.events[item.key]" @change="saveAndSyncNotifications">
-                            <span class="slider"></span>
-                        </label>
-                    </div>
-                </template>
-            </div>
         </div>
-    </div>
-
-    <div class="settings-modal-overlay" :class="{ active: modals.add }">
-    <div class="settings-modal-content">
-        <div class="settings-modal-header">
-                <h2>{{ t('settings.add_custom_directory') }}</h2>
-                <button class="settings-close-modal" @click="modals.add = false"><i class="fa-solid fa-xmark"></i></button>
-        </div>
-        <div class="settings-modal-body">
-            <div style="margin-bottom: var(--t-4);">
-                    <label style="display: block; margin-bottom: var(--t-1); color: var(--text-main); font-size: var(--t-fs-label);">{{ t('settings.display_name') }}</label>
-                    <input type="text" v-model="addForm.name" style="width: 100%; padding: var(--t-2) var(--t-3); background: var(--bg-dark); border: 1px solid var(--border-color); color: var(--text-main); border-radius: var(--radius-control); outline: none;" :placeholder="t('settings.e_g_pts_server')">
-            </div>
-            <div style="margin-bottom: var(--t-5);">
-                    <label style="display: block; margin-bottom: var(--t-1); color: var(--text-main); font-size: var(--t-fs-label);">{{ t('settings.folder_path') }}</label>
-                <div style="display: flex; gap: var(--control-gap);">
-                        <input type="text" v-model="addForm.path" readonly style="flex-grow: 1; padding: var(--t-2) var(--t-3); background: var(--bg-dark); border: 1px solid var(--border-color); color: var(--text-muted); border-radius: var(--radius-control); outline: none;" :placeholder="t('settings.no_folder_selected')">
-                        <button class="primary-btn" @click="browseDir" :disabled="isBrowsing">
-                            <template v-if="!isBrowsing"><i class="fa-solid fa-folder-open"></i> <span>{{ t('common.browse') }}</span></template>
-                            <template v-else><i class="fa-solid fa-spinner fa-spin"></i></template>
-                        </button>
-                </div>
-            </div>
-            <div style="display: flex; justify-content: flex-end;">
-                    <button class="primary-btn" @click="saveNewDir" :disabled="!addForm.path || isSaving" :style="{ opacity: (!addForm.path || isSaving) ? 0.5 : 1 }">
-                        <template v-if="!isSaving">{{ t('settings.save_directory') }}</template>
-                        <template v-else><i class="fa-solid fa-spinner fa-spin"></i> {{ t('common.saving') }}</template>
-                    </button>
-            </div>
-        </div>
-    </div>
-</div>
-
-    <div class="settings-modal-overlay" :class="{ active: modals.edit }">
-    <div class="settings-modal-content">
-        <div class="settings-modal-header">
-                <h2>{{ t('settings.edit_directory_name') }}</h2>
-                <button class="settings-close-modal" @click="modals.edit = false"><i class="fa-solid fa-xmark"></i></button>
-        </div>
-        <div class="settings-modal-body">
-            <div style="margin-bottom: var(--t-4);">
-                    <label style="display: block; margin-bottom: var(--t-1); color: var(--text-main); font-size: var(--t-fs-label);">{{ t('settings.display_name') }}</label>
-                    <input type="text" v-model="editForm.name" style="width: 100%; padding: var(--t-2) var(--t-3); background: var(--bg-dark); border: 1px solid var(--border-color); color: var(--text-main); border-radius: var(--radius-control); outline: none;" :placeholder="t('settings.e_g_pts_server')">
-            </div>
-            <div style="display: flex; justify-content: flex-end;">
-                    <button class="primary-btn" @click="saveEditDir" :disabled="isSaving" :style="{ opacity: isSaving ? 0.5 : 1 }">
-                        <template v-if="!isSaving">{{ t('settings.save_name') }}</template>
-                        <template v-else><i class="fa-solid fa-spinner fa-spin"></i> {{ t('common.saving') }}</template>
-                    </button>
-            </div>
-        </div>
-    </div>
     </div>
 </div>

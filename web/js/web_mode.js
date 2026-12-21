@@ -1,9 +1,6 @@
 (function () {
     const params = new URLSearchParams(window.location.search);
-    const forceWebMode = params.get('web') === '1' || params.get('mode') === 'web';
-    const hasEelBridge = !!window.eel && typeof window.eel.expose === 'function';
 
-    window.BTT_WEB_MODE = forceWebMode || !hasEelBridge;
     // Running inside the packaged native (Android) app. Used to HIDE desktop-only
     // views/tools entirely here (the web build instead badges them with "Desktop App").
     // ?android=1 also forces this on for taking Play Store screenshots from a
@@ -14,30 +11,23 @@
     // Views hidden OUTRIGHT in every web build (hosted web *and* Android) rather
     // than badged "Desktop App". None at the moment.
     window.BTT_WEB_HIDDEN_VIEWS = [];
-    // Hosted web build (BTT_WEB_MODE && !BTT_NATIVE) keeps Modder Tools available
+    // Hosted web build (!BTT_NATIVE) keeps Modder Tools available
     // — only the Extract TMod tab is exposed there (see web/views/modder_tools.html)
     // and Extract runs entirely in the browser via TmodUnpacker. Android still
     // hides the whole view (no DecompressionStream issues, but no file I/O either).
-    window.BTT_UNAVAILABLE_WEB_VIEWS = window.BTT_WEB_MODE
-        ? [
-            // Discord sign-in needs the desktop eel backend (system browser +
-            // btt:// deep link + DPAPI token storage); on the hosted web build
-            // users sign in on the site itself, so hide the in-app Account view.
-            'mod_manager', 'game_explorer', 'codexes', 'allies', 'mounts', 'dragons', 'mementos', 'recipes', 'items', 'account',
-            ...(window.BTT_NATIVE ? ['modder_tools'] : []),
-            // Everything hidden outright is also unavailable — this keeps the
-            // command palette, deep links and btt_navigate blocked, not just nav.
-            ...window.BTT_WEB_HIDDEN_VIEWS,
-        ]
-        : [];
+    window.BTT_UNAVAILABLE_WEB_VIEWS = [
+        'mod_manager', 'game_explorer', 'codexes',
+        ...(window.BTT_NATIVE ? ['modder_tools'] : []),
+        // Everything hidden outright is also unavailable — this keeps the
+        // command palette and btt_navigate blocked, not just nav.
+        ...window.BTT_WEB_HIDDEN_VIEWS,
+    ];
     // Flag the document so CSS can hide desktop-only affordances (e.g. Ctrl+K
     // shortcut tips) without each rule needing a JS gate. `btt-web` covers
     // hosted web AND Android (both run the web build); `btt-native` is the
     // narrower Android-only subset for Capacitor-specific tweaks.
-    if (window.BTT_WEB_MODE) document.documentElement.classList.add('btt-web');
+    document.documentElement.classList.add('btt-web');
     if (window.BTT_NATIVE) document.documentElement.classList.add('btt-native');
-
-    if (!window.BTT_WEB_MODE || (hasEelBridge && !forceWebMode)) return;
 
     const SETTINGS_KEY = 'btt.web.settings.v1';
     const GEM_STORAGE_KEY = 'btt.web.gem_storage.v1';
@@ -558,8 +548,6 @@
         D15: { EPOCH: D15_EPOCH, INTERVAL: D15_INTERVAL, biomesAt: d15BiomesAt, uniqueBiomes: d15UniqueBiomes }
     };
 
-    const localOnlyMessage = () => t('web.desktop_only_action');
-
     window.eel = {
         expose(fn, name) {
             if (name && typeof fn === 'function') window[name] = fn;
@@ -582,29 +570,12 @@
             }
             return { APP_NAME: 'Better Trove Tools', APP_VERSION: 'Unknown' };
         }),
-        get_startup_url: makeEelFn('get_startup_url', () => null),
         open_url_in_browser: makeEelFn('open_url_in_browser', (url) => {
             if (url) window.open(url, '_blank', 'noopener,noreferrer');
             return ok();
         }, { localOnly: true }),
-        start_self_update: makeEelFn('start_self_update', () => fail(localOnlyMessage()), { localOnly: true }),
-        get_update_target: makeEelFn('get_update_target', () => ({ platform: 'web', mode: 'manual' }), { localOnly: true }),
-        finalize_self_update_exit: makeEelFn('finalize_self_update_exit', () => ok(), { localOnly: true }),
-        browse_for_game_dir: makeEelFn('browse_for_game_dir', () => fail(localOnlyMessage()), { localOnly: true }),
-        get_detected_game_paths: makeEelFn('get_detected_game_paths', () => ok({ paths: [], detected: [] })),
         get_system_info: makeEelFn('get_system_info', () => ok({ app_mode: 'web', platform: navigator.platform || 'browser' })),
         get_app_license: makeEelFn('get_app_license', async () => ok({ text: await fetch('LICENSE').then(r => r.ok ? r.text() : '').catch(() => '') })),
-        // Discord sign-in is desktop-only (needs the eel backend). On web/Android
-        // these resolve to a desktop-only message; the Account view is hidden via
-        // BTT_UNAVAILABLE_WEB_VIEWS so they shouldn't normally be reached.
-        site_auth_begin_login: makeEelFn('site_auth_begin_login', () => fail(localOnlyMessage()), { localOnly: true }),
-        site_auth_complete: makeEelFn('site_auth_complete', () => fail(localOnlyMessage()), { localOnly: true }),
-        site_auth_me: makeEelFn('site_auth_me', () => ok({ authenticated: false, user: null }), { localOnly: true }),
-        site_auth_logout: makeEelFn('site_auth_logout', () => ok({ authenticated: false, user: null }), { localOnly: true }),
-        // Giveaway joining is desktop-only (needs the eel auth backend); web/Android
-        // link out to the website instead, so these are no-op stubs.
-        site_giveaway_enter: makeEelFn('site_giveaway_enter', () => fail(localOnlyMessage()), { localOnly: true }),
-        site_giveaway_mine: makeEelFn('site_giveaway_mine', () => ok({ giveaway_ids: [] }), { localOnly: true }),
         load_gem_storage: makeEelFn('load_gem_storage', () => {
             const gemData = readJson(GEM_STORAGE_KEY, {});
             return { success: true, data: gemData, gem_simulator: gemData };

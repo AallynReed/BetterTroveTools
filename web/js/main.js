@@ -45,24 +45,15 @@
 // reports dev_mode via get_system_info (sys.frozen); until that resolves we
 // assume dev and block nothing.
 window.BTT_IS_COMPILED = false;
-// BTT_DEV_MODE is the POSITIVE dev signal used to gate dev-only conveniences
-// like auto-populating missing translation keys. Unlike BTT_IS_COMPILED (which
-// defaults to "dev" so we never accidentally block shortcuts), this defaults to
-// false and only flips true once the backend confirms we're running from source
-// AND we're not in hosted web mode. That way the missing-translation capture is
-// strictly off everywhere except the developer's source build.
-window.BTT_DEV_MODE = false;
 (async () => {
     try {
         if (window.eel && eel.get_system_info) {
             const info = await eel.get_system_info()();
             const devMode = info && (info.dev_mode ?? (info.data && info.data.dev_mode));
             window.BTT_IS_COMPILED = devMode === false;
-            window.BTT_DEV_MODE = devMode === true && window.BTT_WEB_MODE !== true;
         }
     } catch (e) {
-        // Leave as dev (no blocking) if detection fails. BTT_DEV_MODE stays
-        // false so the translation-capture convenience never runs on a guess.
+        // Leave as dev (no blocking) if detection fails.
     }
 })();
 
@@ -101,18 +92,6 @@ tooltipStyle.innerHTML = `
     .clickable-log-url:hover { color: var(--text-main) !important; }
 `;
 document.head.appendChild(tooltipStyle);
-
-// Feature flags
-window.BTT_ENABLE_ONBOARDING_TOURS = false;
-
-// Mods Hub — the first-party mod/modpack hub on trove.aallyn.net. Off: the Mod
-// Manager sources mods from Trovesaurus only. The code all stays in place, so
-// flipping this to `true` restores the Mods Hub + Modpacks browse tabs, the hub
-// promo on the Trovesaurus tab, and the hub-backed parts of My Mods (variant
-// switching, .tpack import, Modpack Profiles).
-// Keep in sync with MODS_HUB_ENABLED in backend/feature_flags.py — the backend
-// only registers the hub's eel endpoints when that one is true.
-window.BTT_ENABLE_MODS_HUB = true;
 
 // --- Lazy script + stylesheet loader -----------------------------------
 // View-specific JS modules are no longer loaded eagerly from index.html.
@@ -184,25 +163,11 @@ window.BTT_ENABLE_MODS_HUB = true;
 // attached by the time the event fires.
 window.BTT_VIEW_SCRIPTS = {
     home: ['js/home.js'],
-    mod_manager: ['js/mod_manager/index.js'],
     modder_tools: [
         'js/modder_tools/shared.js',
         'js/modder_tools/index.js',
-        'js/modder_tools/build.js',
         'js/modder_tools/extract.js',
-        'js/modder_tools/edit_tmod.js',
-        'js/modder_tools/steam.js',
-        // Desktop only: web builds have no Blueprint Editor tab, and Android strips these files.
-        ...(window.BTT_WEB_MODE === true ? [] : [
-            'js/modder_tools/blueprint_editor/voxel_mesh.js',
-            'js/modder_tools/blueprint_editor/viewer_stage.js',
-            'js/modder_tools/blueprint_editor/voxel_scene.js',
-            'js/modder_tools/blueprint_editor/anim_clips.js',
-            'js/modder_tools/blueprint_editor/editor.js',
-        ]),
-        'js/modder_tools/software.js',
     ],
-    game_explorer: ['js/game_explorer.js'],
     gems_and_builds: [
         'js/gems_and_builds/index.js',
         'js/gems_and_builds/gem_builds.js',
@@ -211,23 +176,8 @@ window.BTT_VIEW_SCRIPTS = {
         'js/gems_and_builds/gem_simulator.js',
     ],
     calculators: ['js/calculators.js'],
-    codexes: ['js/codexes/codex_export.js', 'js/codexes/codex_view.js', 'js/codexes/index.js'],
     settings: ['js/settings.js'],
     about: ['js/about.js'],
-    account: ['js/account.js'],
-};
-
-// Codex sub-tabs are loaded lazily by codexes.js's loadSubview.
-window.BTT_CODEX_SUBVIEW_SCRIPTS = {
-    allies: 'js/codexes/allies.js',
-    mounts: 'js/codexes/mounts.js',
-    dragons: 'js/codexes/dragons.js',
-    mementos: 'js/codexes/mementos.js',
-    recipes: 'js/codexes/recipes.js',
-    items: 'js/codexes/items.js',
-    fish: 'js/codexes/fish.js',
-    badges: 'js/codexes/badges.js',
-    styles: 'js/codexes/styles.js',
 };
 
 // window.applyAccentColor now lives in js/accent.js — index.html loads it before
@@ -242,8 +192,8 @@ window.BTT_CODEX_SUBVIEW_SCRIPTS = {
  * track gradient stops there.
  *
  * The Calculators view already binds `--val-pct` itself through Vue. This
- * covers every other slider in the app (Gem Builds, Gem Simulator, the
- * Blueprint Editor), which previously relied on the browser's native filled
+ * covers every other slider in the app (Gem Builds, Gem Simulator), which
+ * previously relied on the browser's native filled
  * track and would otherwise render an empty bar at every value.
  */
 window.syncRangeFills = function (root) {
@@ -568,62 +518,6 @@ document.addEventListener('DOMContentLoaded', () => {
     if (window.initJobQueueUi) window.initJobQueueUi();
 });
 
-// The backend watches the selected install's mods folder (backend/mod_manager/
-// mod_watcher.py) and pushes here when it settles on a change — a mod dropped in
-// by hand, or installed by Trovesaurus' own client. Exposed from main.js rather
-// than the Mod Manager so the push has somewhere to land even when that view has
-// never been opened.
-eel.expose(receive_mods_changed, 'receive_mods_changed');
-function receive_mods_changed(gamePath) {
-    document.dispatchEvent(new CustomEvent('mods_folder_changed', { detail: { path: gamePath } }));
-}
-
-// Result of the launch-time auto-update (main.py > auto_update_mods_on_launch).
-// Lives here, not in the Mod Manager, because the update runs whether or not
-// that view was ever opened.
-eel.expose(receive_auto_mod_updates, 'receive_auto_mod_updates');
-function receive_auto_mod_updates(result) {
-    const t = (str) => window.I18nManager && window.I18nManager.t ? window.I18nManager.t(str) : str;
-    const updated = (result && result.updated) || [];
-    const failed = (result && result.failed) || [];
-    if (failed.length) {
-        window.showToast(t('mod_manager.auto_update_partial')
-            .replace('{done}', updated.length)
-            .replace('{total}', updated.length + failed.length)
-            .replace('{names}', failed.join(', ')), true);
-    } else if (updated.length) {
-        window.showToast(t('mod_manager.auto_update_done').replace('{count}', updated.length));
-    }
-    document.dispatchEvent(new CustomEvent('mods_folder_changed', { detail: { path: null } }));
-}
-
-eel.expose(add_external_request, 'add_external_request');
-function add_external_request(label = "Python Backend Request", url = "") {
-    const id = Math.random().toString(36).substring(2, 11);
-    if (!url) url = label;
-    const reqObj = { id, url, label, status: 'active', time: new Date() };
-    networkState.activeRequests.push(reqObj);
-    networkState.fullLog.push(reqObj);
-    return id;
-}
-
-eel.expose(remove_external_request, 'remove_external_request');
-function remove_external_request(id, success = true) {
-    let reqObj = null;
-    if (id) {
-        reqObj = networkState.activeRequests.find(r => r.id === id);
-    } else {
-        reqObj = networkState.activeRequests.find(r => r.status === 'active');
-    }
-    
-    if (reqObj) {
-        reqObj.status = success ? 'completed' : 'error';
-        setTimeout(() => {
-            networkState.activeRequests = networkState.activeRequests.filter(r => r !== reqObj);
-        }, 60000);
-    }
-}
-
 const originalFetch = window.fetch;
 window.fetch = async function(...args) {
     let reqObj = null;
@@ -795,19 +689,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     // Update checks run at launch, every 5 minutes after that, and on demand from
     // the refresh button next to the version in the sidebar.
     const UPDATE_CHECK_INTERVAL_MS = 5 * 60 * 1000;
-    let isAppUpdateStarting = false;
     let updateCheckBtn = null;
-    let updateCacheCleared = false;
-    const updateOverlayEl = document.getElementById('app-update-overlay');
-    const updateOverlayTitleEl = document.getElementById('app-update-overlay-title');
-    const updateOverlayMessageEl = document.getElementById('app-update-overlay-message');
-    const setAppUpdateOverlay = (visible, message = '', title = '') => {
-        if (!updateOverlayEl) return;
-        if (title && updateOverlayTitleEl) updateOverlayTitleEl.textContent = title;
-        if (message && updateOverlayMessageEl) updateOverlayMessageEl.textContent = message;
-        updateOverlayEl.style.display = visible ? 'flex' : 'none';
-        document.body.classList.toggle('app-update-active', !!visible);
-    };
 
     const addWebDownloadButton = () => {
         const sidebar = document.getElementById('sidebar');
@@ -840,26 +722,16 @@ document.addEventListener('DOMContentLoaded', async () => {
     // endpoint per channel + platform. That collapses what used to be a list +
     // filter + walk-back into one call, and dodges GitHub's 60/hr unauth cap.
     //
-    // Returns a release-shaped object the existing UI code already understands:
+    // Returns a release-shaped object:
     //   { tag_name, html_url, prerelease, asset: { name, browser_download_url } }
-    // — `browser_download_url` is aliased from the API's `url` so the desktop
-    // self-update click handler (which passes the URL to eel.start_self_update)
-    // works without further changes.
+    // with `browser_download_url` aliased from the API's `url`.
     const kiwiCheckUpdate = async (installed, platform, channel) => {
         try {
             const path = `btt/check?installed=${encodeURIComponent(installed)}&platform=${encodeURIComponent(platform)}&channel=${encodeURIComponent(channel)}`;
-            // Prefer the in-app helper so Android goes through CapacitorHttp
-            // (native HTTP, no CORS check — the WebView origin https://localhost
-            // isn't allowlisted by the API). Hosted-web / eel-desktop fall back
-            // to plain fetch since their origins ARE allowlisted.
-            let data;
-            if (window.BTT_Kiwi && typeof window.BTT_Kiwi.get === 'function') {
-                data = await window.BTT_Kiwi.get(path);
-            } else {
-                const resp = await fetch(`https://api.aallyn.net/v1/${path}`, { bttLabel: t('app.looking_for_updates') });
-                if (!resp.ok) return null;
-                data = await resp.json();
-            }
+            // The in-app helper sends Android through CapacitorHttp (native
+            // HTTP, no CORS check — the WebView origin https://localhost
+            // isn't allowlisted by the API).
+            const data = await window.BTT_Kiwi.get(path);
             if (!data || data.update_available !== true || !data.latest) return null;
             const release = data.latest.release || {};
             const assets = Array.isArray(data.latest.assets) ? data.latest.assets : [];
@@ -871,8 +743,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                 tag_name: release.tag_name,
                 html_url: release.html_url || '',
                 prerelease: release.prerelease === true,
-                asset,
-                assets: allAssets
+                asset
             };
         } catch { return null; }
     };
@@ -904,8 +775,6 @@ document.addEventListener('DOMContentLoaded', async () => {
         if (existing) existing.remove();
     };
 
-    // Shared by the Android and desktop paths -- same sidebar call-to-action, they
-    // just do different things when it's clicked.
     const mountUpdateButton = (latestVersion, onClick) => {
         const sidebar = document.getElementById('sidebar');
         if (!sidebar) return null;
@@ -932,8 +801,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         return button;
     };
 
-    // Android update notice: the packaged app can't self-install like the desktop
-    // MSI flow, so it asks the API for the latest .apk on its channel and links
+    // Android update notice: the packaged app can't self-install, so it asks the API for the latest .apk on its channel and links
     // straight to that asset (system browser handles download/install).
     const checkAndroidUpdate = async () => {
         const currentParsed = parseVersion(currentVersion);
@@ -949,115 +817,8 @@ document.addEventListener('DOMContentLoaded', async () => {
         return true;
     };
 
-    // { platform, mode }: mode is msi, appimage, deb or manual (open the release page).
-    let installTarget = null;
-    const getInstallTarget = async () => {
-        if (installTarget) return installTarget;
-        try {
-            const res = await eel.get_update_target()();
-            if (res && res.platform) installTarget = res;
-        } catch {}
-        return installTarget || { platform: 'windows', mode: 'msi' };
-    };
-    const ASSET_SUFFIX = { msi: '.msi', appimage: '.appimage', deb: '.deb' };
-
-    const checkDesktopUpdate = async () => {
-        const currentParsed = parseVersion(currentVersion);
-        const target = await getInstallTarget();
-        const updateTarget = currentParsed
-            ? await kiwiBestUpdate(currentVersion, target.platform, betaOptIn())
-            : null;
-        const suffix = ASSET_SUFFIX[target.mode];
-        const updateAsset = updateTarget && suffix
-            ? (updateTarget.assets || []).find((a) => a.name.toLowerCase().endsWith(suffix)) || null
-            : null;
-
-        if (!updateTarget) {
-            removeUpdateButton();
-            // Already on the latest build: drop the installer (and its log/helper)
-            // a previous update left in the cache instead of hoarding it forever.
-            // Once per session -- the 5-minute re-check has nothing left to clear.
-            if (currentParsed && !updateCacheCleared) {
-                updateCacheCleared = true;
-                try { await eel.clear_update_cache()(); } catch {}
-            }
-            return false;
-        }
-
-        const latestVersion = normalizeVersionTag(updateTarget.tag_name);
-        mountUpdateButton(latestVersion, async (updateButton) => {
-            if (isAppUpdateStarting) return;
-            if (!updateAsset) {
-                eel.open_url_in_browser(updateTarget.html_url)();
-                return;
-            }
-
-            let confirmed = true;
-            if (typeof window.showConfirmModal === 'function') {
-                confirmed = await window.showConfirmModal({
-                    title: t('app.install_update'),
-                    message: t('app.download_and_install_v_version_now_the_a_2231eb').replace('{version}', latestVersion),
-                    confirmLabel: t('app.update_now'),
-                    cancelLabel: t('common.cancel'),
-                    danger: false
-                });
-            }
-            if (!confirmed) return;
-
-            isAppUpdateStarting = true;
-            updateButton.disabled = true;
-            setAppUpdateOverlay(
-                true,
-                t('app.downloading_the_installer_and_preparing_6c20a2'),
-                t('app.updating_better_trove_tools')
-            );
-
-            try {
-                const response = await window.callBackend(
-                    eel.start_self_update(updateAsset.browser_download_url, updateTarget.tag_name, updateAsset.name, updateAsset.size)(),
-                    t('app.failed_to_start_self_update')
-                );
-
-                if (!response.success) {
-                    throw new Error(response.error || t('app.failed_to_start_self_update'));
-                }
-
-                setAppUpdateOverlay(
-                    true,
-                    t('app.closing_the_app_window_and_starting_the_e43133'),
-                    t('app.installing_update')
-                );
-
-                try {
-                    await window.callBackend(
-                        eel.finalize_self_update_exit(2.2)(),
-                        t('app.failed_to_close_app_for_update')
-                    );
-                } catch {}
-
-                setTimeout(() => {
-                    try { window.close(); } catch {}
-                }, 100);
-                setTimeout(() => {
-                    try {
-                        window.location.replace('about:blank');
-                    } catch {}
-                }, 350);
-            } catch (err) {
-                isAppUpdateStarting = false;
-                updateButton.disabled = false;
-                setAppUpdateOverlay(false);
-                window.showToast(String(err?.message || err || t('app.failed_to_start_self_update')), true, {
-                    actionLabel: t('app.open_release'),
-                    onAction: async () => eel.open_url_in_browser(updateTarget.html_url)()
-                });
-            }
-        });
-        return true;
-    };
-
     // The hosted web build has nothing to update -- it's always serving latest.
-    const canCheckForUpdates = () => window.BTT_WEB_MODE !== true || window.BTT_NATIVE === true;
+    const canCheckForUpdates = () => window.BTT_NATIVE === true;
     let isCheckingForUpdate = false;
 
     const setUpdateCheckBusy = (busy) => {
@@ -1071,13 +832,11 @@ document.addEventListener('DOMContentLoaded', async () => {
     // two checks can never race into two sidebar buttons. Only a manual check
     // reports "nothing new" -- the background ones stay silent.
     const runUpdateCheck = async (manual = false) => {
-        if (!canCheckForUpdates() || isCheckingForUpdate || isAppUpdateStarting) return;
+        if (!canCheckForUpdates() || isCheckingForUpdate) return;
         isCheckingForUpdate = true;
         setUpdateCheckBusy(true);
         try {
-            const found = window.BTT_NATIVE === true
-                ? await checkAndroidUpdate()
-                : await checkDesktopUpdate();
+            const found = await checkAndroidUpdate();
             if (manual && !found) window.showToast(t('app.you_re_on_the_latest_version'));
         } catch (err) {
             console.error('Failed to check for app updates:', err);
@@ -1793,150 +1552,6 @@ window.initJobQueueUi = function() {
     });
 };
 
-window.pendingSearch = null;
-
-// Site account (Discord sign-in) state shared between the Account view and the
-// sidebar chip. Lives in main.js (always loaded) so the chip can reflect the
-// signed-in user even before the lazy account view is ever opened. The Python
-// side (backend/auth.py) is the source of truth; this just mirrors it for the UI.
-window.BTTAccount = (function () {
-    const tt = (str, p) => window.I18nManager && window.I18nManager.t ? window.I18nManager.t(str, p) : str;
-    let state = { authenticated: false, user: null };
-    const listeners = new Set();
-
-    function applyNav() {
-        const icon = document.getElementById('account-nav-icon');
-        const avatar = document.getElementById('account-nav-avatar');
-        const label = document.getElementById('account-nav-label');
-        const user = state.user;
-        if (user && user.avatar_url && avatar) {
-            avatar.src = user.avatar_url;
-            avatar.hidden = false;
-            if (icon) icon.style.display = 'none';
-        } else {
-            if (avatar) { avatar.hidden = true; avatar.removeAttribute('src'); }
-            if (icon) icon.style.display = '';
-        }
-        if (label) label.textContent = (user && (user.display_name || user.username)) || tt('nav.account');
-    }
-
-    function set(data) {
-        state = {
-            authenticated: !!(data && data.authenticated),
-            user: (data && data.user) || null,
-        };
-        applyNav();
-        listeners.forEach((fn) => { try { fn(state); } catch (e) { /* ignore */ } });
-    }
-
-    // The chip label is no longer a data-i18n node (translatePage was resetting
-    // the signed-in username back to "Account" on every view switch). So we own
-    // the label text — re-apply it when the language changes so the signed-out
-    // "Account" label still localizes.
-    window.addEventListener('languagechange', applyNav);
-
-    return {
-        get state() { return state; },
-        onChange(fn) { listeners.add(fn); return () => listeners.delete(fn); },
-        onAuthChanged(data) { set(data); },
-        applyNav,
-        async refresh() {
-            if (window.BTT_WEB_MODE || !window.eel || !eel.site_auth_me) return state;
-            try {
-                const res = await eel.site_auth_me()();
-                if (res && res.success && res.data) set(res.data);
-            } catch (e) { /* offline / not signed in */ }
-            return state;
-        },
-    };
-})();
-
-eel.expose(handle_deep_link);
-function handle_deep_link(url) {
-    console.log("Deep link received:", url);
-    const t = (str, p) => window.I18nManager && window.I18nManager.t ? window.I18nManager.t(str, p) : str;
-    if (url.startsWith('btt://auth/discord')) {
-        // Discord sign-in finishing inside the app (see backend/auth.py). The
-        // server's interstitial bounced the one-time code (or an error) here.
-        let params;
-        try {
-            params = new URLSearchParams(url.split('?')[1] || '');
-        } catch (e) {
-            params = new URLSearchParams();
-        }
-        const error = params.get('error');
-        const code = params.get('code');
-        if (error) {
-            if (window.showToast) window.showToast(t('account.sign_in_failed'), true);
-            return;
-        }
-        if (!code) return;
-        (async () => {
-            try {
-                const res = await eel.site_auth_complete(code)();
-                if (res && res.success && res.data && res.data.authenticated) {
-                    if (window.BTTAccount && typeof window.BTTAccount.onAuthChanged === 'function') {
-                        window.BTTAccount.onAuthChanged(res.data);
-                    }
-                    if (window.showToast) window.showToast(t('account.signed_in'));
-                    window.loadView('account');
-                } else {
-                    if (window.showToast) window.showToast(t('account.sign_in_failed'), true);
-                }
-            } catch (e) {
-                console.error('Sign-in completion failed:', e);
-                if (window.showToast) window.showToast(t('account.sign_in_failed'), true);
-            }
-        })();
-        return;
-    }
-    if (url.startsWith('btt://trovesaurus')) {
-        try {
-            const queryString = url.split('?')[1];
-            if (queryString) {
-                const params = new URLSearchParams(queryString);
-                const modId = params.get('mod_id');
-                
-                if (modId) {
-                    window.pendingSearch = modId;
-                    window.pendingModManagerSection = 'trovesaurus';
-                    
-                    const searchInput = document.getElementById('ts-search-input');
-                    if (searchInput) {
-                        if (typeof window.setModManagerSection === 'function') {
-                            window.setModManagerSection('trovesaurus');
-                        }
-                        window.executePendingSearch();
-                    } else {
-                        window.loadView('mod_manager');
-                    }
-                }
-            }
-        } catch (e) {
-            console.error("Failed to parse deep link:", e);
-        }
-        return;
-    }
-    // btt://mods?handle=<handle>&slug=<slug>&q=<title> — a mod page on the site
-    // handing off to our own Mods Hub (btt://trovesaurus above is the older
-    // link, for Trovesaurus mods). The hub searches titles, not slugs, so the
-    // page sends its title as `q`; the slug is the fallback.
-    if (url.startsWith('btt://mods')) {
-        try {
-            const params = new URLSearchParams(url.split('?')[1] || '');
-            const query = params.get('q') || params.get('slug') || '';
-            window.pendingModManagerSection = 'mods_hub';
-            if (query) window.pendingSearch = query;
-            // Covers all three states: view not built (fires mod_manager_loaded),
-            // cached and hidden, and already on screen (both fire _shown), each of
-            // which applies the pending section and search.
-            window.loadView('mod_manager');
-        } catch (e) {
-            console.error("Failed to parse deep link:", e);
-        }
-    }
-}
-
 window.applyCustomDropdowns = function() {
     if (!window.closeAllDropdowns) {
         window.closeAllDropdowns = function(exceptEl = null) {
@@ -2402,74 +2017,8 @@ document.addEventListener('contextmenu', (e) => {
     if (window.ContextMenu) window.ContextMenu.hide();
 });
 
-window.executePendingSearch = function() {
-    if (!window.pendingSearch) return;
-
-    let handled = false;
-
-    // The Mod Manager's browse tabs share one pending search, so fill only the
-    // one the deep link asked for — a Mods Hub link must not also fire a
-    // Trovesaurus search.
-    const mmSection = typeof window.getModManagerSection === 'function' ? window.getModManagerSection() : null;
-
-    if (mmSection === 'mods_hub') {
-        // The Mods Hub is lazy-loaded, so its search box isn't live yet on a cold
-        // deep-link — mods_hub.js takes the pending search itself once mounted.
-    } else {
-        const tsInput = document.getElementById('ts-search-input');
-        if (tsInput) {
-            tsInput.value = window.pendingSearch;
-            tsInput.dispatchEvent(new Event('input', { bubbles: true }));
-            document.getElementById('btn-ts-search')?.click();
-            handled = true;
-        }
-
-        const modInput = document.getElementById('mod-search-input');
-        if (modInput) {
-            modInput.value = window.pendingSearch;
-            modInput.dispatchEvent(new Event('input', { bubbles: true }));
-            handled = true;
-        }
-    }
-
-    const codexSearchInputIds = [
-        'ally-search-input',
-        'mount-search-input',
-        'dragon-search-input',
-        'memento-search-input',
-        'recipe-search-input',
-        'item-search-input',
-        'fish-search-input',
-        'badges-search-input'
-    ];
-    for (const id of codexSearchInputIds) {
-        const input = document.getElementById(id);
-        if (!input || input.offsetParent === null) continue;
-        input.value = window.pendingSearch;
-        input.dispatchEvent(new Event('input', { bubbles: true }));
-        handled = true;
-    }
-
-    if (handled) window.pendingSearch = null;
-};
-
-document.addEventListener('trovesaurus_loaded', () => setTimeout(() => window.executePendingSearch(), 0));
-document.addEventListener('mod_manager_loaded', () => setTimeout(() => window.executePendingSearch(), 0));
-// Re-entering a cached Mod Manager fires _shown (not _loaded); honor a pending search then too.
-document.addEventListener('mod_manager_shown', () => setTimeout(() => window.executePendingSearch(), 0));
-['allies', 'mounts', 'dragons', 'mementos', 'recipes', 'items', 'fish', 'badges'].forEach((name) => {
-    document.addEventListener(`${name}_loaded`, () => setTimeout(() => window.executePendingSearch(), 100));
-});
-
 document.addEventListener('DOMContentLoaded', async () => {
     await window.AppSettings.load();
-    // Kick off the startup-URL check (deep-link routing) in parallel with the
-    // sidebar/command-palette/server-time setup that follows. By the time we
-    // actually need the value to decide between loadView('home') and
-    // handle_deep_link, it's almost always already resolved.
-    const startupUrlPromise = (window.eel && eel.get_startup_url)
-        ? eel.get_startup_url()().catch(() => null)
-        : Promise.resolve(null);
     if (window.JobQueue && typeof window.JobQueue.syncFromSettings === 'function') {
         window.JobQueue.syncFromSettings();
     }
@@ -2498,90 +2047,25 @@ document.addEventListener('DOMContentLoaded', async () => {
     };
     applyUiScale();
 
-    // Ctrl/Cmd with + / - / 0 steps that same setting from the keyboard, through
-    // the stops the Settings dropdown offers. Desktop app only: the packaged
-    // pywebview window runs with AreBrowserAcceleratorKeysEnabled off, so these
-    // keys reach the page. A browser owns them and a page cannot intercept them,
-    // so binding there would zoom twice; Android has no keyboard to bind.
-    if (window.BTT_WEB_MODE !== true && window.BTT_NATIVE !== true) {
-        const UI_SCALE_STOPS = [0.7, 0.75, 0.8, 0.85, 0.9, 0.95, 1, 1.1, 1.2, 1.3, 1.4, 1.5];
-        // direction: 1 = one stop up, -1 = one stop down, 0 = back to 100%.
-        const stepUiScale = async (direction) => {
-            const current = Number(window.AppSettings.get('ui_scale', 1)) || 1;
-            let next = 1;
-            if (direction !== 0) {
-                // Snap to the nearest stop first, so a hand-edited settings.json
-                // value between stops still steps somewhere sensible.
-                const nearest = UI_SCALE_STOPS.reduce((best, stop, i) =>
-                    Math.abs(stop - current) < Math.abs(UI_SCALE_STOPS[best] - current) ? i : best, 0);
-                next = UI_SCALE_STOPS[Math.min(UI_SCALE_STOPS.length - 1, Math.max(0, nearest + direction))];
-            }
-            if (next === current) return;
-            await window.AppSettings.set('ui_scale', next);
-            applyUiScale();
-            // Narrower than app_settings_updated on purpose: that one also
-            // re-syncs the reminder scheduler, which a zoom keypress shouldn't.
-            document.dispatchEvent(new CustomEvent('ui_scale_changed', { detail: { ui_scale: next } }));
-            const percent = Math.round(next * 100);
-            window.showToast((window.I18nManager && window.I18nManager.t)
-                ? window.I18nManager.t('settings.ui_size_toast', { percent })
-                : `UI size: ${percent}%`);
-        };
-        document.addEventListener('keydown', (e) => {
-            if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
-            let direction;
-            if (e.key === '+' || e.key === '=' || e.code === 'NumpadAdd') direction = 1;
-            else if (e.key === '-' || e.key === '_' || e.code === 'NumpadSubtract') direction = -1;
-            else if (e.key === '0' || e.code === 'Numpad0') direction = 0;
-            else return;
-            e.preventDefault();
-            void stepUiScale(direction);
-        });
-    }
-
     // Re-sync rotation notifications on startup so pending reminders roll
     // forward and pick up any settings changes since the app was last open.
-    // Android schedules native alarms; the desktop app arms a backend scheduler
-    // that fires while the app is open or minimized to the tray.
-    if (window.BTT_Notifications) {
-        if (window.BTT_Notifications.isNative()) {
-            void window.BTT_Notifications.sync();
-        } else if (window.BTT_Notifications.isDesktop && window.BTT_Notifications.isDesktop()) {
-            void window.BTT_Notifications.startDesktopScheduler();
-        }
+    // Android schedules native alarms.
+    if (window.BTT_Notifications && window.BTT_Notifications.isNative()) {
+        void window.BTT_Notifications.sync();
     }
 
     const cmdOverlay = document.getElementById('command-palette-overlay');
     const cmdInput = document.getElementById('cmd-input');
     const cmdResults = document.getElementById('cmd-results');
-    const quickOpenCard = document.getElementById('quick-open-card');
-    const quickOpenCardDismiss = document.getElementById('quick-open-card-dismiss');
     
     const commands = [
         { id: 'home', title: 'Home', icon: 'fa-house' },
-        { id: 'mod_manager', title: 'My Mods', icon: 'fa-cubes', mmSection: 'mod_manager' },
-        { id: 'mod_manager', title: 'Trovesaurus', imgIcon: 'https://trovesaurus.com/images/logos/Sage_64.png', mmSection: 'trovesaurus' },
-        { id: 'game_explorer', title: 'File Explorer', icon: 'fa-folder-tree', gxTab: 'tab-explorer' },
-        { id: 'game_explorer', title: 'Update Tracker', icon: 'fa-satellite-dish', gxTab: 'tab-tracker' },
-        { id: 'modder_tools', title: 'Build TMod', icon: 'fa-hammer', modderTab: 'build' },
-        { id: 'modder_tools', title: 'Extract TMod', icon: 'fa-box-open', modderTab: 'extract' },
-        { id: 'modder_tools', title: 'Edit TMod', icon: 'fa-pen-to-square', modderTab: 'edit_tmod' },
-        { id: 'modder_tools', title: 'Steam Workshop', icon: 'fa-steam', iconClass: 'fa-brands', modderTab: 'steam' },
-        { id: 'modder_tools', title: 'Blueprint Editor', icon: 'fa-code', modderTab: 'qb_editor' },
-        { id: 'modder_tools', title: 'Modding Software', icon: 'fa-toolbox', modderTab: 'software' },
+        { id: 'modder_tools', title: 'Extract TMod', icon: 'fa-box-open' },
         { id: 'gems_and_builds', title: 'Gem Builds', icon: 'fa-dice-five', gemsTab: 'gem-builds' },
         { id: 'gems_and_builds', title: 'Star Chart', icon: 'fa-star', gemsTab: 'star-chart' },
         { id: 'gems_and_builds', title: 'Gem Evaluator', icon: 'fa-magnifying-glass-chart', gemsTab: 'gem-evaluator' },
         { id: 'gems_and_builds', title: 'Gem Simulator', icon: 'fa-gem', gemsTab: 'gem-simulator' },
         { id: 'calculators', title: 'Calculators', icon: 'fa-calculator' },
-        { id: 'codexes', title: 'Ally Codex', icon: 'fa-paw', codexTab: 'allies', beta: true },
-        { id: 'codexes', title: 'Mount Codex', icon: 'fa-horse', codexTab: 'mounts', beta: true },
-        { id: 'codexes', title: 'Dragon Codex', icon: 'fa-dragon', codexTab: 'dragons', beta: true },
-        { id: 'codexes', title: 'Memento Codex', icon: 'fa-scroll', codexTab: 'mementos', beta: true },
-        { id: 'codexes', title: 'Recipe Codex', icon: 'fa-book', codexTab: 'recipes', beta: true },
-        { id: 'codexes', title: 'Item Codex', icon: 'fa-box', codexTab: 'items', beta: true },
-        { id: 'codexes', title: 'Fish Codex', icon: 'fa-fish', codexTab: 'fish', beta: true },
-        { id: 'codexes', title: 'Badge Codex', icon: 'fa-shield-halved', codexTab: 'badges', beta: true },
         { id: 'settings', title: 'Settings', icon: 'fa-gear' },
         { id: 'about', title: 'About', icon: 'fa-circle-info' },
         { id: 'documentation', title: 'Documentation', icon: 'fa-book', url: 'https://trove.aallyn.net/documentation' }
@@ -2598,76 +2082,21 @@ document.addEventListener('DOMContentLoaded', async () => {
         cmdInput.focus();
     }
 
-    const quickOpenCardPrefKey = 'hint_command_palette_card_v1';
-    const hideQuickOpenCard = () => {
-        if (!quickOpenCard) return;
-        quickOpenCard.style.display = 'none';
-        if (window.AppSettings) {
-            window.AppSettings.setPrefSync(quickOpenCardPrefKey, 'dismissed');
-        }
-    };
-
-    const showQuickOpenCard = () => {
-        if (!quickOpenCard) return;
-        quickOpenCard.style.display = '';
-    };
-
     function renderCmdResults(filter = "") {
         const t = (str, p) => window.I18nManager && window.I18nManager.t ? window.I18nManager.t(str, p) : str;
         const query = filter.trim();
-        let displayCommands = [];
-
-        const codexSearchTargets = [
-            { codexTab: 'allies', label: 'Allies', icon: 'fa-paw' },
-            { codexTab: 'mounts', label: 'Mounts', icon: 'fa-horse' },
-            { codexTab: 'dragons', label: 'Dragons', icon: 'fa-dragon' },
-            { codexTab: 'mementos', label: 'Mementos', icon: 'fa-scroll' },
-            { codexTab: 'recipes', label: 'Recipes', icon: 'fa-book' },
-            { codexTab: 'items', label: 'Items', icon: 'fa-box' },
-            { codexTab: 'fish', label: 'Fish', icon: 'fa-fish' },
-            { codexTab: 'badges', label: 'Badges', icon: 'fa-shield-halved' }
-        ];
-        const buildCodexSearchCommands = (sq) => {
-            if (areBetaFeaturesHidden() || isWebUnavailableView('codexes')) return [];
-            return codexSearchTargets.map(target => ({
-                id: 'codexes',
-                title: `Search ${target.label}: "${sq}"`,
-                icon: target.icon,
-                codexTab: target.codexTab,
-                query: sq,
-                beta: true
-            }));
-        };
-
-        if (query.startsWith('@')) {
-            const sq = query.substring(1).trim();
-            if (sq && !isWebUnavailableView('mod_manager')) {
-                displayCommands.push({ id: 'mod_manager', title: `Search Trovesaurus: "${sq}"`, imgIcon: 'https://trovesaurus.com/images/logos/Sage_64.png', mmSection: 'trovesaurus', query: sq });
-            }
-        } else if (query.startsWith('#')) {
-            const sq = query.substring(1).trim();
-            if (sq) displayCommands.push(...buildCodexSearchCommands(sq));
-        } else {
-            const sq = query.startsWith('>') ? query.substring(1).trim() : query;
-            displayCommands = commands
-                .filter(isCommandVisible)
-                .map(c => ({
-                    ...c,
-                    _score: Math.max(
-                        window.fuzzyMatchScore(t(c.title), sq),
-                        window.fuzzyMatchScore(c.id, sq)
-                    )
-                }))
-                .filter(c => !sq || c._score > 0)
-                .sort((a, b) => b._score - a._score);
-
-            if (sq.length >= 3 && displayCommands.length === 0) {
-                if (!isWebUnavailableView('mod_manager')) {
-                    displayCommands.push({ id: 'mod_manager', title: `Search Trovesaurus: "${sq}"`, imgIcon: 'https://trovesaurus.com/images/logos/Sage_64.png', mmSection: 'trovesaurus', query: sq });
-                }
-                displayCommands.push(...buildCodexSearchCommands(sq));
-            }
-        }
+        const sq = query.startsWith('>') ? query.substring(1).trim() : query;
+        const displayCommands = commands
+            .filter(isCommandVisible)
+            .map(c => ({
+                ...c,
+                _score: Math.max(
+                    window.fuzzyMatchScore(t(c.title), sq),
+                    window.fuzzyMatchScore(c.id, sq)
+                )
+            }))
+            .filter(c => !sq || c._score > 0)
+            .sort((a, b) => b._score - a._score);
 
         if (displayCommands.length === 0) {
             cmdResults.innerHTML = `<div style="padding: 20px; text-align: center; color: var(--text-muted);">${t("app.no_results_found")}</div>`;
@@ -2676,13 +2105,10 @@ document.addEventListener('DOMContentLoaded', async () => {
         
         if (activeCmdIndex >= displayCommands.length) activeCmdIndex = 0;
         
-        // Every interpolation below is escaped: the palette query reaches this
-        // template verbatim (titles like `Search Trovesaurus: "<query>"`, and
-        // data-query), so an unescaped `"` would break out of the attribute.
         const esc = window.escapeHtml;
         cmdResults.innerHTML = displayCommands.map((c, i) => `
-            <div class="cmd-result-item ${i === activeCmdIndex ? 'active' : ''}" data-target="${esc(c.id)}" data-url="${esc(c.url || '')}" data-modder-tab="${esc(c.modderTab || '')}" data-gx-tab="${esc(c.gxTab || '')}" data-mm-section="${esc(c.mmSection || '')}" data-gems-tab="${esc(c.gemsTab || '')}" data-codex-tab="${esc(c.codexTab || '')}" data-query="${esc(c.query || '')}">
-                <div class="cmd-result-icon">${c.imgIcon ? `<img src="${esc(c.imgIcon)}" style="width: 20px; height: 20px; object-fit: contain; vertical-align: middle;">` : `<i class="${esc(c.iconClass || 'fa-solid')} ${esc(c.icon)}"></i>`}</div>
+            <div class="cmd-result-item ${i === activeCmdIndex ? 'active' : ''}" data-target="${esc(c.id)}" data-url="${esc(c.url || '')}" data-gems-tab="${esc(c.gemsTab || '')}">
+                <div class="cmd-result-icon"><i class="fa-solid ${esc(c.icon)}"></i></div>
                 <div>${esc(t(c.title))}</div>
             </div>
         `).join('');
@@ -2704,25 +2130,9 @@ document.addEventListener('DOMContentLoaded', async () => {
             return;
         }
         if (isWebUnavailableView(target)) return;
-        const modderTab = itemEl.getAttribute('data-modder-tab');
-        const gxTab = itemEl.getAttribute('data-gx-tab');
-        const mmSection = itemEl.getAttribute('data-mm-section');
         const gemsTab = itemEl.getAttribute('data-gems-tab');
-        const codexTab = itemEl.getAttribute('data-codex-tab');
-        if (modderTab) {
-            window.pendingModderToolsTab = modderTab;
-        }
-        if (gxTab) {
-            window.pendingGameExplorerTab = gxTab;
-        }
-        if (mmSection) {
-            window.pendingModManagerSection = mmSection;
-        }
         if (gemsTab) {
             window.pendingGemsTab = gemsTab;
-        }
-        if (codexTab) {
-            window.pendingCodexTab = codexTab;
         }
         window.loadView(target);
     }
@@ -2740,43 +2150,8 @@ document.addEventListener('DOMContentLoaded', async () => {
                 e.preventDefault();
                 const activeEl = cmdResults.querySelector('.cmd-result-item.active');
                 if (activeEl) { 
-                    const q = activeEl.getAttribute('data-query');
-                    if (q) window.pendingSearch = q;
                     openCommandResult(activeEl);
                     cmdOverlay.style.display = 'none'; 
-                }
-            }
-        } else if ((e.key === '/' || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f')) && !e.target.matches('input, textarea')) {
-            e.preventDefault();
-            const searchInputs = [
-                'ts-search-input',
-                'mod-search-input',
-                'ally-search-input',
-                'mount-search-input',
-                'dragon-search-input',
-                'memento-search-input',
-                'recipe-search-input',
-                'item-search-input',
-                'fish-search-input',
-                'badges-search-input',
-                'tree-search'
-            ];
-            for (let id of searchInputs) {
-                const input = document.getElementById(id);
-                if (input && input.offsetParent !== null) {
-                    input.focus();
-                    input.select();
-                    
-                    // Flash the same ring keyboard focus uses, so "we jumped you
-                    // here" and "you are focused here" read as one thing. Was a
-                    // 15px accent glow, which is decoration wearing depth.
-                    input.style.outline = '2px solid var(--accent-blue)';
-                    input.style.outlineOffset = '2px';
-                    setTimeout(() => {
-                        input.style.outline = '';
-                        input.style.outlineOffset = '';
-                    }, 400);
-                    break;
                 }
             }
         }
@@ -2786,34 +2161,11 @@ document.addEventListener('DOMContentLoaded', async () => {
     cmdResults.addEventListener('click', (e) => { 
         const item = e.target.closest('.cmd-result-item'); 
         if (item) { 
-            const q = item.getAttribute('data-query');
-            if (q) window.pendingSearch = q;
             openCommandResult(item);
             cmdOverlay.style.display = 'none'; 
         } 
     });
     cmdOverlay.addEventListener('click', (e) => { if (e.target === cmdOverlay) cmdOverlay.style.display = 'none'; });
-    if (quickOpenCard) {
-        quickOpenCard.addEventListener('click', openCommandPalette);
-        quickOpenCard.addEventListener('keydown', (e) => {
-            if (e.key === 'Enter' || e.key === ' ') {
-                e.preventDefault();
-                openCommandPalette();
-            }
-        });
-    }
-    if (quickOpenCardDismiss) {
-        const dismissQuickOpen = (e) => {
-            e.preventDefault();
-            e.stopPropagation();
-            hideQuickOpenCard();
-        };
-        quickOpenCardDismiss.addEventListener('click', dismissQuickOpen);
-        quickOpenCardDismiss.addEventListener('keydown', (e) => {
-            if (e.key === 'Enter' || e.key === ' ') dismissQuickOpen(e);
-        });
-    }
-
     const navButtons = document.querySelectorAll('.nav-btn');
     const viewContainer = document.getElementById('view-container');
     const t = (str, p) => window.I18nManager && window.I18nManager.t ? window.I18nManager.t(str, p) : str;
@@ -2825,11 +2177,11 @@ document.addEventListener('DOMContentLoaded', async () => {
     const loadedViewStyles = new Map();
 
     const webUnavailableViews = new Set(window.BTT_UNAVAILABLE_WEB_VIEWS || []);
-    const isWebUnavailableView = (target) => window.BTT_WEB_MODE === true && webUnavailableViews.has(target);
+    const isWebUnavailableView = (target) => webUnavailableViews.has(target);
     // The subset that is removed from the sidebar entirely instead of being
     // badged "Desktop App" — see BTT_WEB_HIDDEN_VIEWS in web_mode.js.
     const webHiddenViews = new Set(window.BTT_WEB_HIDDEN_VIEWS || []);
-    const isWebHiddenView = (target) => window.BTT_WEB_MODE === true && webHiddenViews.has(target);
+    const isWebHiddenView = (target) => webHiddenViews.has(target);
     const areBetaFeaturesHidden = () => window.AppSettings && window.AppSettings.get('hide_beta_features', false) === true;
 
     const isCommandVisible = (command) => {
@@ -3093,21 +2445,14 @@ document.addEventListener('DOMContentLoaded', async () => {
             if (window.AppSettings.getPref('sidebar_collapsed', false)) {
                 sidebar.classList.add('collapsed');
             }
-            if (window.AppSettings.getPref(quickOpenCardPrefKey, '') === 'dismissed') {
-                hideQuickOpenCard();
-            } else {
-                showQuickOpenCard();
-            }
         } catch {}
     }
 
     document.addEventListener('app_settings_updated', () => {
         void applyBetaFeatureVisibility();
         applyUiScale();
-        // Reminder settings may have changed — re-sync on both platforms
-        // (sync() routes to the Android or desktop path internally).
-        if (window.BTT_Notifications && (window.BTT_Notifications.isNative()
-            || (window.BTT_Notifications.isDesktop && window.BTT_Notifications.isDesktop()))) {
+        // Reminder settings may have changed, so re-sync the Android alarms.
+        if (window.BTT_Notifications && window.BTT_Notifications.isNative()) {
             void window.BTT_Notifications.sync();
         }
     });
@@ -3464,7 +2809,6 @@ document.addEventListener('DOMContentLoaded', async () => {
     });
 
     // Documentation shortcut — opens the hosted user manual in the browser
-    // (works in both the desktop app via eel and in hosted web mode).
     // Notifications shortcut (bell beside the account button) → Settings, jumping
     // straight to the Notifications sub-tab via the pending-tab deep-link.
     const notificationsShortcutBtn = document.getElementById('notifications-shortcut-btn');
@@ -3656,23 +3000,8 @@ document.addEventListener('DOMContentLoaded', async () => {
             setStatus(t('feedback.sending'), 'info');
             try {
                 // BTT_Kiwi.post handles FormData everywhere: fetch on web, a
-                // text-only multipart string on Android, the backend on desktop.
-                if (window.BTT_Kiwi && typeof window.BTT_Kiwi.post === 'function') {
-                    await window.BTT_Kiwi.post('misc/feedback', fd);
-                } else {
-                    const resp = await fetch('https://api.aallyn.net/v1/misc/feedback', {
-                        method: 'POST',
-                        headers: { 'Accept': 'application/json' },
-                        body: fd,
-                        bttLabel: t('feedback.sending'),
-                    });
-                    if (!resp.ok) {
-                        const e = new Error(`HTTP ${resp.status}`);
-                        e.status = resp.status;
-                        try { e.data = await resp.json(); } catch { /* ignore */ }
-                        throw e;
-                    }
-                }
+                // text-only multipart string on Android.
+                await window.BTT_Kiwi.post('misc/feedback', fd);
                 setStatus(t('feedback.success'), 'success');
                 messageEl.value = '';
                 contactEl.value = '';
@@ -3716,11 +3045,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             showDesktopOnlyPrompt();
             return;
         }
-        if (e.detail.modderTab) window.pendingModderToolsTab = e.detail.modderTab;
-        if (e.detail.gxTab) window.pendingGameExplorerTab = e.detail.gxTab;
-        if (e.detail.mmSection) window.pendingModManagerSection = e.detail.mmSection;
         if (e.detail.gemsTab) window.pendingGemsTab = e.detail.gemsTab;
-        if (e.detail.codexTab) window.pendingCodexTab = e.detail.codexTab;
         trackNavVisit(target);
         window.loadView(target);
     });
@@ -3978,16 +3303,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         });
     }
 
-    const startupUrl = await startupUrlPromise;
-    if (startupUrl) {
-        window.handle_deep_link(startupUrl);
-    } else {
-        window.loadView('home');
-    }
-
-    // Reflect any persisted Discord sign-in in the sidebar account chip (desktop
-    // only; web/Android have no eel auth backend). Fire-and-forget.
-    if (window.BTTAccount) window.BTTAccount.refresh();
+    window.loadView('home');
 
     const maybeShowDiscoverabilityHints = () => {
         const commandHintKey = 'hint_command_palette_v1';

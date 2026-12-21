@@ -1,75 +1,17 @@
 <head>
     <link rel="stylesheet" href="css/modder_tools/index.css">
     <link rel="stylesheet" href="css/modder_tools/file_manager.css">
-    <link rel="stylesheet" href="css/modder_tools/manage.css">
-    <link rel="stylesheet" href="css/modder_tools/steam.css">
-    <link rel="stylesheet" href="css/modder_tools/blueprint_editor.css">
 </head>
 <div id="modder-tools-vue-app" class="modder-tools-container" v-cloak>
     <div class="tabs-container">
         <div class="tab-buttons">
-            <button v-if="!isWebMode" class="tab-btn" :class="{ active: activeTab === 'build' }" @click="setActiveTab('build')">
-                <i class="fa-solid fa-hammer"></i> <span>{{ t('modder_tools.build_tmod') }}</span>
-            </button>
             <button class="tab-btn" :class="{ active: activeTab === 'extract' }" @click="setActiveTab('extract')">
                 <i class="fa-solid fa-box-open"></i> <span>{{ t('modder_tools.extract_tmod') }}</span>
             </button>
-            <button v-if="!isWebMode" class="tab-btn" :class="{ active: activeTab === 'edit_tmod' }" @click="setActiveTab('edit_tmod')">
-                <i class="fa-solid fa-pen-to-square"></i> <span>{{ t('modder_tools.edit_tmod') }}</span>
-            </button>
-            <!-- Online management (your Mods Hub mods + Modpacks). Shown only while
-                 signed in; styled to stand out slightly as an "online" group. Signed-out
-                 users get a single sign-in prompt (a pseudo-tab) in their place. -->
-            <button v-if="!isWebMode && loggedIn" class="tab-btn tab-btn-cloud" :class="{ active: activeTab === 'manage_mods' }" @click="setActiveTab('manage_mods')">
-                <i class="fa-solid fa-cubes"></i> <span>{{ t('manage.mods_tab') }}</span>
-            </button>
-            <button v-if="!isWebMode && loggedIn" class="tab-btn tab-btn-cloud" :class="{ active: activeTab === 'manage_modpacks' }" @click="setActiveTab('manage_modpacks')">
-                <i class="fa-solid fa-layer-group"></i> <span>{{ t('manage.modpacks_tab') }}</span>
-            </button>
-            <button v-if="!isWebMode && !loggedIn" class="tab-btn tab-btn-signin" @click="promptManageLogin" :title="t('manage.signin_tab_hint')">
-                <i class="fa-solid fa-cloud-arrow-up"></i> <span>{{ t('manage.signin_tab') }}</span>
-            </button>
-            <button v-if="!isWebMode && steamSupported" class="tab-btn" :class="{ active: activeTab === 'steam' }" @click="setActiveTab('steam')">
-                <i class="fa-brands fa-steam"></i> <span>{{ t('steam.tab') }}</span>
-            </button>
-            <button v-if="!isWebMode" class="tab-btn" :class="{ active: activeTab === 'qb_editor' }" @click="setActiveTab('qb_editor')">
-                <i class="fa-solid fa-cubes-stacked"></i> <span>{{ t('modder_tools.blueprint_editor') }}</span> <span class="beta-label">BETA</span>
-            </button>
-            <button v-if="!isWebMode" class="tab-btn" :class="{ active: activeTab === 'software' }" @click="setActiveTab('software')" :title="t('modder_tools.tools_and_software_used_for_creating_tro_2664e8')">
-                <i class="fa-solid fa-toolbox"></i> <span>{{ t('modder_tools.modding_software') }}</span>
-            </button>
-        </div>
-
-        <div class="tab-content" :class="{ active: activeTab === 'build' }">
-            <div id="modder-build-vue-app-inner" v-cloak></div>
         </div>
 
         <div class="tab-content" :class="{ active: activeTab === 'extract' }">
             <div id="modder-extract-vue-app-inner" v-cloak></div>
-        </div>
-
-        <div class="tab-content" :class="{ active: activeTab === 'edit_tmod' }">
-            <div id="modder-edit-tmod-vue-app-inner" v-cloak></div>
-        </div>
-
-        <div class="tab-content" :class="{ active: activeTab === 'manage_mods' }">
-            <div id="modder-manage-mods-vue-app-inner" v-cloak></div>
-        </div>
-
-        <div class="tab-content" :class="{ active: activeTab === 'manage_modpacks' }">
-            <div id="modder-manage-modpacks-vue-app-inner" v-cloak></div>
-        </div>
-
-        <div class="tab-content" :class="{ active: activeTab === 'steam' }">
-            <div id="modder-steam-vue-app-inner" v-cloak></div>
-        </div>
-
-        <div class="tab-content" :class="{ active: activeTab === 'qb_editor' }">
-            <div id="modder-qb-editor-vue-app-inner" v-cloak></div>
-        </div>
-
-        <div class="tab-content" :class="{ active: activeTab === 'software' }">
-            <div id="modder-software-vue-app-inner" v-cloak></div>
         </div>
     </div>
 </div>

@@ -1,8 +1,3 @@
-// The backend pushes game-repair progress here; the mounted view sets the handler.
-if (window.eel && typeof window.eel.expose === 'function') {
-    window.eel.expose((payload) => window._gameRepairHandler && window._gameRepairHandler(payload), 'receive_game_repair_progress');
-}
-
 document.addEventListener('settings_loaded', async () => {
     console.log("Settings Vue initialized!");
     if (typeof Vue === 'undefined') {
@@ -10,7 +5,7 @@ document.addEventListener('settings_loaded', async () => {
         return;
     }
 
-    const { createApp, ref, reactive, computed, watch, onMounted } = Vue;
+    const { createApp, ref, reactive, watch, onMounted } = Vue;
 
     const app = createApp({
         setup() {
@@ -40,20 +35,8 @@ document.addEventListener('settings_loaded', async () => {
                     chaos_chest: { enabled: false, lead_minutes: 15, on_time: false },
                     d15: { enabled: false, lead_minutes: 15, on_time: false, biomes: [] },
                     daily_reset: { enabled: false, lead_minutes: 15, on_time: false }
-                },
-                // Desktop (SSE) per-event toggles — keys match the backend event
-                // catalog (window.BTT_Notifications.desktopEventKeys()).
-                events: {}
+                }
             });
-
-            // Desktop event catalog (groups + per-event toggles), from notifications.js.
-            const desktopEventCatalog = ref(
-                (window.BTT_Notifications && window.BTT_Notifications.desktopEventCatalog)
-                    ? window.BTT_Notifications.desktopEventCatalog() : []
-            );
-            const desktopEventKeys = () =>
-                (window.BTT_Notifications && window.BTT_Notifications.desktopEventKeys)
-                    ? window.BTT_Notifications.desktopEventKeys() : [];
 
             const settings = reactive({
                 accent_color: '#5ec6ff',
@@ -62,49 +45,12 @@ document.addEventListener('settings_loaded', async () => {
                 show_community_content: true,
                 show_official_news: true,
                 show_player_activity: true,
-                auto_fix_names: true,
-                show_mod_preview_on_info_side: true,
                 hide_beta_features: false,
-                close_to_tray: true,
                 beta_builds: false,
                 notifications: defaultNotifications()
             });
 
-            const customDirs = ref([]);
-            const gameInstalls = ref([]);
-            // Custom directory management requires local file access -> hide in hosted web mode.
-            const isWebMode = window.BTT_WEB_MODE === true;
             const isNative = window.BTT_NATIVE === true;
-            // Desktop (Windows) rotation reminders: only offered when the backend
-            // can actually deliver them (a tray sink exists). Resolved async in
-            // onMounted; drives the Notifications tab's visibility alongside isNative.
-            const isDesktopNotify = ref(window.BTT_DESKTOP_NOTIFY === true);
-
-            const modals = reactive({
-                add: false,
-                edit: false
-            });
-
-            const addForm = reactive({ name: '', path: '' });
-            const editForm = reactive({ name: '', path: '' });
-            
-            const isBrowsing = ref(false);
-            const isSaving = ref(false);
-
-            // Movable folders. Neither is part of `settings`: the data folder lives
-            // outside settings.json (which is stored inside it) and the mod-config
-            // folder is validated before it's written, so both go through their
-            // own backend calls.
-            const folders = reactive({
-                data_dir: {
-                    supported: false, current: '', default: '', override: '',
-                    from_env: false, env_var: 'BTT_DATA_DIR', config_file: ''
-                },
-                mod_cfgs: { supported: false, current: '', default: '', override: '' }
-            });
-            const dataDirPath = ref('');
-            const modCfgsPath = ref('');
-            const folderBusy = reactive({ browseData: false, saveData: false, browseCfgs: false, saveCfgs: false });
 
             const loadSettings = async () => {
                 const data = window.AppSettings
@@ -119,10 +65,7 @@ document.addEventListener('settings_loaded', async () => {
                     settings.show_community_content = data.show_community_content !== false;
                     settings.show_official_news = data.show_official_news !== false;
                     settings.show_player_activity = data.show_player_activity !== false;
-                    settings.auto_fix_names = data.auto_fix_names !== false;
-                    settings.show_mod_preview_on_info_side = data.show_mod_preview_on_info_side !== false;
                     settings.hide_beta_features = data.hide_beta_features === true;
-                    settings.close_to_tray = data.close_to_tray !== false;
                     settings.beta_builds = data.beta_builds === true;
                     // Deep-merge notifications so old saves missing a new field
                     // (e.g. a freshly-added rotation type) pick up its defaults.
@@ -148,15 +91,7 @@ document.addEventListener('settings_loaded', async () => {
                         if (Array.isArray(cur.cycles)) merged.types[key].cycles = cur.cycles.slice();
                         if (Array.isArray(cur.biomes)) merged.types[key].biomes = cur.biomes.slice();
                     }
-                    // Desktop SSE per-event toggles: seed every catalog key (default
-                    // off) so new events appear unchecked, then apply saved values.
-                    const incEvents = incoming.events || {};
-                    const events = {};
-                    for (const k of desktopEventKeys()) events[k] = incEvents[k] === true;
-                    merged.events = events;
                     settings.notifications = merged;
-                    customDirs.value = data.custom_directories || [];
-                    gameInstalls.value = data.game_installs || [];
                 }
             };
 
@@ -201,226 +136,10 @@ document.addEventListener('settings_loaded', async () => {
                     window.AppSettings._cache = { ...response_data };
                 }
                 
-                gameInstalls.value = response_data.game_installs || [];
                 document.dispatchEvent(new CustomEvent('app_settings_updated', {
                     detail: { settings: { ...response_data } }
                 }));
             };
-
-            const openAddModal = () => {
-                addForm.name = '';
-                addForm.path = '';
-                modals.add = true;
-            };
-
-            const browseDir = async () => {
-                isBrowsing.value = true;
-                const response = await eel.browse_for_game_dir()();
-                if (response.success) {
-                    addForm.path = response.path;
-                    if (!addForm.name.trim()) {
-                        addForm.name = response.path.split(/[\\/]/).pop() || t("settings.custom_trove");
-                    }
-                } else if (response.error) {
-                    window.showToast(response.error, true);
-                }
-                isBrowsing.value = false;
-            };
-
-            const saveNewDir = async () => {
-                isSaving.value = true;
-                const name = addForm.name.trim() || t("settings.custom_trove");
-                const exists = customDirs.value.some(d => d.path === addForm.path);
-                if (!exists) {
-                    const currentSettings = window.AppSettings
-                        ? await window.AppSettings.load()
-                        : unwrap(await eel.get_settings()());
-                    if (!currentSettings.custom_directories) currentSettings.custom_directories = [];
-                    currentSettings.custom_directories.push({ name: name, path: addForm.path });
-                    await eel.save_settings(currentSettings)();
-                    if (window.AppSettings) {
-                        window.AppSettings._cache = { ...currentSettings };
-                    }
-                    await loadSettings();
-                    modals.add = false;
-                } else {
-                    window.showToast(t("settings.this_directory_is_already_in_your_custom_23315c"), true);
-                }
-                isSaving.value = false;
-            };
-
-            const removeDir = async (path) => {
-                const currentSettings = window.AppSettings
-                    ? await window.AppSettings.load()
-                    : unwrap(await eel.get_settings()());
-                currentSettings.custom_directories = (currentSettings.custom_directories || []).filter(d => d.path !== path);
-                await eel.save_settings(currentSettings)();
-                if (window.AppSettings) {
-                    window.AppSettings._cache = { ...currentSettings };
-                }
-                await loadSettings();
-            };
-
-            const openEditModal = (dir) => {
-                editForm.name = dir.name;
-                editForm.path = dir.path;
-                modals.edit = true;
-            };
-
-            const saveEditDir = async () => {
-                isSaving.value = true;
-                const newName = editForm.name.trim() || t("settings.custom_trove");
-                const currentSettings = window.AppSettings
-                    ? await window.AppSettings.load()
-                    : unwrap(await eel.get_settings()());
-                for (let d of currentSettings.custom_directories || []) {
-                    if (d.path === editForm.path) { d.name = newName; break; }
-                }
-                await eel.save_settings(currentSettings)();
-                if (window.AppSettings) {
-                    window.AppSettings._cache = { ...currentSettings };
-                }
-                await loadSettings();
-                modals.edit = false;
-                isSaving.value = false;
-            };
-
-            const applyFolders = (data) => {
-                if (!data) return;
-                if (data.data_dir) Object.assign(folders.data_dir, data.data_dir);
-                if (data.mod_cfgs) Object.assign(folders.mod_cfgs, data.mod_cfgs);
-                dataDirPath.value = folders.data_dir.override || '';
-                modCfgsPath.value = folders.mod_cfgs.override || '';
-            };
-
-            const loadFolders = async () => {
-                if (isWebMode || typeof eel === 'undefined' || !eel.get_folder_settings) return;
-                applyFolders(unwrap(await eel.get_folder_settings()()));
-            };
-
-            // Game repair (core/src/game/repair.rs). phase: idle | starting | running.
-            const repair = reactive({
-                available: !isWebMode && typeof eel !== 'undefined' && typeof eel.repair_game_install === 'function',
-                installs: [], path: '', deep: false,
-                phase: 'idle', cancelling: false,
-                checked: 0, total: 0, message: '', tone: 'muted', errors: []
-            });
-            const repairInstallOptions = computed(() => repair.installs.map(g => [g.name, g.path]));
-            const repairPercent = computed(() => repair.total ? Math.round(repair.checked / repair.total * 100) : 0);
-            const fmt = (n) => Number(n || 0).toLocaleString();
-            const setRepairStatus = (message, tone) => { repair.message = message; repair.tone = tone || 'muted'; };
-
-            const loadRepairInstalls = async () => {
-                if (!repair.available) return;
-                try {
-                    const data = unwrap(await eel.get_detected_game_paths(true)());
-                    repair.installs = (data.paths || []).filter(g => g.is_steam || g.is_glyph);
-                    if (!repair.installs.some(g => g.path === repair.path)) {
-                        repair.path = repair.installs.length ? repair.installs[0].path : '';
-                    }
-                } catch (e) {
-                    console.error('[settings] could not list game installs', e);
-                }
-            };
-
-            window._gameRepairHandler = (p) => {
-                if (!p) return;
-                if (p.stage === 'checking') {
-                    repair.phase = 'running';
-                    if (!repair.cancelling) setRepairStatus(t('settings.repair_contacting'));
-                } else if (p.stage === 'progress') {
-                    repair.phase = 'running';
-                    repair.checked = p.checked;
-                    repair.total = p.total;
-                    if (!repair.cancelling) {
-                        const key = p.repaired ? 'settings.repair_progress_fixed' : 'settings.repair_progress';
-                        setRepairStatus(t(key, { checked: fmt(p.checked), total: fmt(p.total), repaired: fmt(p.repaired) }));
-                    }
-                } else if (p.stage === 'done') {
-                    repair.phase = 'idle';
-                    repair.cancelling = false;
-                    repair.errors = p.errors || [];
-                    if (p.error) setRepairStatus(t('settings.repair_failed', { error: p.error }), 'error');
-                    else if (p.cancelled) setRepairStatus(p.repaired ? t('settings.repair_cancelled_fixed', { repaired: fmt(p.repaired) }) : t('settings.repair_cancelled'));
-                    else if (p.failed) setRepairStatus(t('settings.repair_partial', { repaired: fmt(p.repaired), failed: fmt(p.failed) }), 'warn');
-                    else if (p.repaired) setRepairStatus(t('settings.repair_done_fixed', { repaired: fmt(p.repaired), total: fmt(p.total) }), 'ok');
-                    else setRepairStatus(t('settings.repair_done_clean', { total: fmt(p.total) }), 'ok');
-                    loadRepairInstalls();
-                }
-            };
-
-            const REPAIR_CODES = {
-                GAME_RUNNING: 'settings.repair_game_running',
-                BUSY: 'settings.repair_busy',
-                NOT_AN_INSTALL: 'settings.repair_not_an_install'
-            };
-
-            const startRepair = async () => {
-                if (!repair.path || repair.phase !== 'idle') return;
-                Object.assign(repair, { phase: 'starting', cancelling: false, checked: 0, total: 0, errors: [] });
-                setRepairStatus('');
-                try {
-                    const res = await eel.repair_game_install(repair.path, repair.deep)();
-                    if (res && res.success === false) {
-                        repair.phase = 'idle';
-                        setRepairStatus(REPAIR_CODES[res.code] ? t(REPAIR_CODES[res.code]) : t('settings.repair_failed', { error: res.error || '' }), 'error');
-                    } else if (repair.phase === 'starting') {
-                        repair.phase = 'running';
-                        setRepairStatus(t('settings.repair_contacting'));
-                    }
-                } catch (e) {
-                    repair.phase = 'idle';
-                    setRepairStatus(t('settings.repair_failed', { error: String(e && e.message || e) }), 'error');
-                }
-            };
-
-            const cancelRepair = async () => {
-                repair.cancelling = true;
-                setRepairStatus(t('settings.repair_cancelling'));
-                try {
-                    await eel.cancel_game_repair()();
-                } catch (e) {
-                    repair.cancelling = false;
-                }
-            };
-
-            const browseInto = async (target, flag, title) => {
-                folderBusy[flag] = true;
-                try {
-                    const response = await eel.browse_for_folder(title)();
-                    if (response.success) target.value = response.path;
-                    else if (response.error) window.showToast(response.error, true);
-                } finally {
-                    folderBusy[flag] = false;
-                }
-            };
-
-            const persistFolder = async (call, path, flag, savedKey, failedKey) => {
-                folderBusy[flag] = true;
-                try {
-                    const response = await call(path)();
-                    if (!response.success) {
-                        window.showToast(response.error || t(failedKey), true);
-                        return;
-                    }
-                    applyFolders(unwrap(response));
-                    window.showToast(t(savedKey));
-                } finally {
-                    folderBusy[flag] = false;
-                }
-            };
-
-            const browseDataDir = () => browseInto(dataDirPath, 'browseData', t('settings.data_folder'));
-            const saveDataDir = () => persistFolder(eel.set_data_dir, dataDirPath.value.trim(), 'saveData',
-                'settings.data_folder_saved', 'settings.data_folder_save_failed');
-            const resetDataDir = () => persistFolder(eel.set_data_dir, '', 'saveData',
-                'settings.data_folder_saved', 'settings.data_folder_save_failed');
-
-            const browseModCfgs = () => browseInto(modCfgsPath, 'browseCfgs', t('settings.mod_cfgs_folder'));
-            const saveModCfgs = () => persistFolder(eel.set_mod_cfgs_path, modCfgsPath.value.trim(), 'saveCfgs',
-                'settings.mod_cfgs_folder_saved', 'settings.mod_cfgs_folder_save_failed');
-            const resetModCfgs = () => persistFolder(eel.set_mod_cfgs_path, '', 'saveCfgs',
-                'settings.mod_cfgs_folder_saved', 'settings.mod_cfgs_folder_save_failed');
 
             const resetOnboardingTips = async () => {
                 let confirmed = true;
@@ -463,11 +182,11 @@ document.addEventListener('settings_loaded', async () => {
                 if (saved && typeof saved === 'object' && typeof saved.activeTab === 'string') {
                     activeTab.value = saved.activeTab;
                 }
-                // Directories is hidden in web/Android mode and Legacy is gone — fall
+                // The Directories and Legacy tabs are gone; fall
                 // back to General so a restored selection doesn't land on an empty page.
-                if (activeTab.value === 'legacy' || (isWebMode && activeTab.value === 'directories')) activeTab.value = 'general';
-                // Notifications tab only exists on Android or a delivery-capable desktop.
-                if (activeTab.value === 'notifications' && !isNative && !isDesktopNotify.value) activeTab.value = 'general';
+                if (activeTab.value === 'legacy' || activeTab.value === 'directories') activeTab.value = 'general';
+                // Notifications tab only exists on Android.
+                if (activeTab.value === 'notifications' && !isNative) activeTab.value = 'general';
             };
 
             watch(activeTab, persistState);
@@ -598,8 +317,6 @@ document.addEventListener('settings_loaded', async () => {
                         window.showToast && window.showToast(t('settings.notifications_permission_denied'), true);
                     } else if (r && r.delay) {
                         window.showToast && window.showToast(t('settings.notifications_test_sent', { seconds: r.delay }));
-                    } else if (r && r.shown) {
-                        window.showToast && window.showToast(t('settings.notifications_test_sent_desktop'));
                     }
                 } catch (e) {
                     console.error('[settings] test notification failed', e);
@@ -607,17 +324,9 @@ document.addEventListener('settings_loaded', async () => {
             };
 
             onMounted(async () => {
-                // Resolve desktop-delivery capability first so the Notifications
-                // tab's visibility (and the restore-state fallback) is settled
-                // before the view paints.
-                if (window.BTT_Notifications && window.BTT_Notifications.desktopAvailable) {
-                    try { isDesktopNotify.value = await window.BTT_Notifications.desktopAvailable(); } catch { /* keep default */ }
-                }
                 await restoreState();
                 await loadSettings();
                 await refreshBgStatus();
-                await loadFolders();
-                await loadRepairInstalls();
 
                 // Deep-link: the sidebar bell (and other shortcuts) set
                 // window.pendingSettingsTab to jump straight to a sub-tab. Honor
@@ -626,21 +335,10 @@ document.addEventListener('settings_loaded', async () => {
                     const tab = window.pendingSettingsTab;
                     if (!tab) return;
                     window.pendingSettingsTab = null;
-                    if (tab === 'notifications' && !isNative && !isDesktopNotify.value) return;
+                    if (tab === 'notifications' && !isNative) return;
                     activeTab.value = tab;
                 };
                 applyPendingSettingsTab();
-
-                // Ctrl +/-/0 changes the UI scale behind this view's back; keep
-                // the dropdown showing what is actually applied.
-                if (window._settingsUiScaleHandler) {
-                    document.removeEventListener('ui_scale_changed', window._settingsUiScaleHandler);
-                }
-                window._settingsUiScaleHandler = (e) => {
-                    const scale = Number(e && e.detail ? e.detail.ui_scale : NaN);
-                    if (isFinite(scale)) settings.ui_scale = scale;
-                };
-                document.addEventListener('ui_scale_changed', window._settingsUiScaleHandler);
 
                 if (window._settingsShownHandler) {
                     document.removeEventListener('settings_shown', window._settingsShownHandler);
@@ -650,17 +348,10 @@ document.addEventListener('settings_loaded', async () => {
             });
 
             return {
-                t, activeTab, settings, customDirs, modals, addForm, editForm,
-                isBrowsing, isSaving, previewAccentColor, saveGeneralSettings,
-                openAddModal, browseDir, saveNewDir, removeDir, openEditModal, saveEditDir,
-                resetOnboardingTips, gameInstalls, isWebMode, isNative, isDesktopNotify,
-                folders, dataDirPath, modCfgsPath, folderBusy,
-                browseDataDir, saveDataDir, resetDataDir,
-                browseModCfgs, saveModCfgs, resetModCfgs,
+                t, activeTab, settings, previewAccentColor, saveGeneralSettings,
+                resetOnboardingTips, isNative,
                 notifyRegistry, d15Biomes, saveAndSyncNotifications, sendTestNotification,
-                desktopEventCatalog,
-                bgStatus, bgAllGreen, lastSyncedText, grantBackgroundAccess, refreshNotifications,
-                repair, repairInstallOptions, repairPercent, startRepair, cancelRepair
+                bgStatus, bgAllGreen, lastSyncedText, grantBackgroundAccess, refreshNotifications
             };
         }
     });

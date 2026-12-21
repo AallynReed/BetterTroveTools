@@ -4,7 +4,7 @@
 // computed by js/web_mode.js's BTT_Rotations namespace. One REGISTRY drives both
 // the Settings → Notifications tab (controls) AND this scheduler (events) so
 // adding a rotation is a single entry, not duplicated across UI + scheduling
-// logic. Web-mode (browser) and desktop builds: no-op.
+// logic. Hosted web (browser): no-op.
 //
 // Per-rotation knobs (each row in the Settings tab):
 //   • enabled       — master per-rotation switch
@@ -19,14 +19,6 @@
     const NATIVE = !!(window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform());
     const plugin = () => (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.LocalNotifications) || null;
     const rot = () => window.BTT_Rotations || null;
-
-    // Packaged desktop app (eel bridge present, not the hosted web build, not
-    // Android). Desktop notifications are driven by the TroveAPI live event
-    // stream in the Python backend (backend/event_notifications.py) and shown as
-    // Windows tray balloons — the frontend just owns the per-event settings.
-    const DESKTOP = !NATIVE && window.BTT_WEB_MODE !== true;
-    const eelReady = () => !!(window.eel && typeof window.eel.apply_event_notifications === 'function');
-    let _desktopAvail = null;   // null = not yet queried; then boolean (cached)
 
     // Look ahead this far when computing pending events. Android caps the number
     // of pending alarms, and we re-sync on every app open + settings change, so a
@@ -408,113 +400,8 @@
         } catch { /* nothing to cancel or plugin unavailable */ }
     };
 
-    // ---- desktop (Windows tray) path --------------------------------------
-    // Whether native desktop delivery actually works here (a tray sink exists in
-    // the backend — i.e. Windows packaged build). Cached; also mirrored onto
-    // window.BTT_DESKTOP_NOTIFY so the Settings tab can gate on it synchronously.
-    const desktopAvailable = async () => {
-        if (!DESKTOP || !eelReady()) { window.BTT_DESKTOP_NOTIFY = false; return false; }
-        if (_desktopAvail !== null) return _desktopAvail;
-        try {
-            const r = await window.eel.desktop_notifications_available()();
-            const val = !!(r && (r.data ? r.data.available : r.available));
-            _desktopAvail = val;
-            window.BTT_DESKTOP_NOTIFY = val;
-            return val;
-        } catch {
-            _desktopAvail = false;
-            window.BTT_DESKTOP_NOTIFY = false;
-            return false;
-        }
-    };
-
-    // The desktop app subscribes to the TroveAPI live event stream (SSE) in the
-    // Python backend and raises a tray notification per event the user opted
-    // into, at a fine grain. The frontend just owns the settings — here we push
-    // the current notification settings to the backend, which opens/closes the
-    // stream and filters by the per-event toggles.
-    //
-    // Catalog of notifiable live events. `key` matches the backend toggle key
-    // (settings.notifications.events[key]) and the SSE handler routing.
-    const DESKTOP_EVENT_CATALOG = [
-        { groupKey: 'notifications.group_challenges', items: [
-            { key: 'challenge_rampage', labelKey: 'notifications.event.challenge_rampage' },
-            { key: 'challenge_racing', labelKey: 'notifications.event.challenge_racing' },
-            { key: 'challenge_target', labelKey: 'notifications.event.challenge_target' },
-            { key: 'challenge_collection', labelKey: 'notifications.event.challenge_collection' },
-            { key: 'challenge_dungeon', labelKey: 'notifications.event.challenge_dungeon' },
-        ]},
-        { groupKey: 'notifications.group_merchants', items: [
-            { key: 'corruxion', labelKey: 'notifications.event.corruxion' },
-            { key: 'fluxion', labelKey: 'notifications.event.fluxion' },
-        ]},
-        { groupKey: 'notifications.group_rotations', items: [
-            { key: 'chaos', labelKey: 'notifications.event.chaos' },
-            { key: 'longshade', labelKey: 'notifications.event.longshade' },
-            { key: 'wild_mana', labelKey: 'notifications.event.wild_mana' },
-            { key: 'stampy', labelKey: 'notifications.event.stampy' },
-            { key: 'daily_bonuses', labelKey: 'notifications.event.daily_bonuses' },
-        ]},
-        { groupKey: 'notifications.group_game', items: [
-            { key: 'server_status', labelKey: 'notifications.event.server_status' },
-            { key: 'trove_news', labelKey: 'notifications.event.trove_news' },
-            { key: 'game_update', labelKey: 'notifications.event.game_update' },
-            { key: 'giveaways', labelKey: 'notifications.event.giveaways' },
-            { key: 'activity', labelKey: 'notifications.event.activity' },
-        ]},
-    ];
-    const desktopEventCatalog = () => DESKTOP_EVENT_CATALOG;
-    const desktopEventKeys = () => DESKTOP_EVENT_CATALOG.flatMap((g) => g.items.map((i) => i.key));
-
-    // Push the current notification settings to the backend SSE subscriber.
-    const syncDesktop = async () => {
-        if (!eelReady()) return { skipped: 'no-bridge' };
-        const available = await desktopAvailable();
-        if (!available) return { skipped: 'no-delivery' };
-
-        const all = (window.AppSettings ? await window.AppSettings.load() : {}) || {};
-        const notifications = all.notifications || {};
-        try {
-            await window.eel.apply_event_notifications({
-                enabled: notifications.enabled === true,
-                events: notifications.events || {}
-            })();
-        } catch (err) {
-            console.error('[BTT_Notifications] apply_event_notifications failed', err);
-            return { error: String(err && err.message || err) };
-        }
-        try { localStorage.setItem(LAST_SYNC_KEY, String(Date.now())); } catch {}
-        return { ok: true };
-    };
-
-    // Push settings to the backend on app start (so the stream reconnects with
-    // the saved config) — idempotent, safe to call every launch.
-    const startDesktopScheduler = async () => {
-        if (!DESKTOP) return;
-        const available = await desktopAvailable();
-        if (!available) return;
-        await syncDesktop();
-    };
-
-    const sendTestDesktop = async () => {
-        if (!eelReady()) return { skipped: 'no-bridge' };
-        const available = await desktopAvailable();
-        if (!available) return { skipped: 'no-delivery' };
-        try {
-            await window.eel.notify_desktop(
-                i18n('notifications.test.title'),
-                i18n('notifications.test.body_desktop'),
-                null, false
-            )();
-            return { shown: true };
-        } catch (err) {
-            return { error: String(err && err.message || err) };
-        }
-    };
-
     // ---- android (Capacitor) path -----------------------------------------
     const sync = async () => {
-        if (DESKTOP) return syncDesktop();
         if (!NATIVE) return { skipped: 'not-native' };
         const LN = plugin();
         if (!LN) return { skipped: 'no-plugin' };
@@ -601,7 +488,6 @@
     };
 
     const sendTestNotification = async () => {
-        if (DESKTOP) return sendTestDesktop();
         if (!NATIVE) return { skipped: 'not-native' };
         const LN = plugin();
         if (!LN) return { skipped: 'no-plugin' };
@@ -636,11 +522,6 @@
         sendTestNotification,
         registryMeta,
         isNative: () => NATIVE,
-        isDesktop: () => DESKTOP,
-        desktopAvailable,
-        startDesktopScheduler,
-        desktopEventCatalog,
-        desktopEventKeys,
         MIN_LEAD_MIN,
         getLastSynced,
         getBackgroundStatus,

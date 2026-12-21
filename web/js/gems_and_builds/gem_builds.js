@@ -348,7 +348,6 @@ document.addEventListener("gem_builds_loaded", () => {
             };
 
             // Browser download \u2014 no location prompt, lands in the download folder.
-            // Used on web/Android, and as a fallback when the native dialog fails.
             const downloadCsv = (csv) => {
                 const link = document.createElement("a");
                 link.setAttribute("href", encodeURI("data:text/csv;charset=utf-8,\uFEFF" + csv));
@@ -363,38 +362,7 @@ document.addEventListener("gem_builds_loaded", () => {
                     if(window.showToast) window.showToast(t("gems.gem_builds.no_builds_available_to_export"), true);
                     return;
                 }
-                const csv = buildCsv();
-
-                if (window.BTT_WEB_MODE) {
-                    downloadCsv(csv);
-                    return;
-                }
-
-                // Desktop: let the user pick where the file goes.
-                const res = await window.callBackend(
-                    eel.save_gem_builds_csv(csv, CSV_FILE_NAME)(),
-                    t("gems.gem_builds.export_csv_failed")
-                );
-                if (res.success) {
-                    if (window.showToast) {
-                        window.showToast(
-                            t("gems.gem_builds.builds_exported_saved_to_path").replace("{path}", res.data.path || ""),
-                            false,
-                            { actionLabel: t("common.open_folder"), onAction: () => eel.open_path_in_explorer(res.data.path, true)() }
-                        );
-                    }
-                    return;
-                }
-                if (res.data && res.data.canceled) return;
-
-                console.error("Gem builds CSV export failed:", res.error);
-                if (res.code === "FILE_DIALOG_UNAVAILABLE" || res.code === "EXCEPTION") {
-                    // No native dialog on this system \u2014 don't lose the export.
-                    downloadCsv(csv);
-                    if (window.showToast) window.showToast(t("gems.gem_builds.save_dialog_unavailable_downloaded"), true);
-                    return;
-                }
-                if (window.showToast) window.showToast(res.error || t("gems.gem_builds.export_csv_failed"), true);
+                downloadCsv(buildCsv());
             };
 
             const showContextMenu = (e, build) => {

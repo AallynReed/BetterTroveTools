@@ -26,7 +26,6 @@ const I18nManager = {
     meta: { code: 'en_US', name: 'English', direction: 'ltr', fallback: 'en_US' },
     uiStrings: {},   // id -> translation (string or plural object)
     content: {},     // source text -> translation
-    legacyShape: false, // true when the loaded file is the old { language_name, keys } shape
 
     // shipped maps (id <-> English), loaded once
     idByNorm: {},    // normalized English -> id
@@ -34,10 +33,6 @@ const I18nManager = {
     idsReady: false,
 
     availableLanguages: [],
-
-    // dev-only missing capture (token -> 'ui' | 'content')
-    pendingMissing: new Map(),
-    syncTimeout: null,
 
     observer: null,
     translateTimeout: null,
@@ -101,7 +96,6 @@ const I18nManager = {
             );
             this.uiStrings = data.strings || {};
             this.content = data.content || {};
-            this.legacyShape = false;
         } else if (data && data.keys) {
             // legacy shape: English-keyed map -> load as `content`
             this.meta = {
@@ -112,12 +106,10 @@ const I18nManager = {
             };
             this.uiStrings = {};
             this.content = data.keys;
-            this.legacyShape = true;
         } else {
             this.meta = { code: localeCode, name: localeCode, direction: 'ltr', fallback: 'en_US' };
             this.uiStrings = {};
             this.content = {};
-            this.legacyShape = false;
         }
 
         const root = document.documentElement;
@@ -223,7 +215,6 @@ const I18nManager = {
     // so callers that build markup must escape it (see main.js's palette).
     t(token, params) {
         const r = this._resolve(token);
-        if (!r.hit) this._maybeCapture(r);
         const value = r.raw ? r.capToken : this._flatten(r.value, r.capToken);
         return this.interpolate(value, params);
     },
@@ -231,7 +222,6 @@ const I18nManager = {
     // plural-aware: value may be { one, other, ... }; picks by Intl.PluralRules
     tn(token, count, params) {
         const r = this._resolve(token);
-        if (!r.hit) this._maybeCapture(r);
         let value = r.raw ? r.capToken : r.value;
         if (value && typeof value === 'object') {
             let cat = 'other';
@@ -290,7 +280,6 @@ const I18nManager = {
             if (!key) return;
 
             const r = this._resolve(key);
-            if (!r.hit) this._maybeCapture(r);
 
             if (r.raw) {
                 // Nothing is known about this token, so all we can show is the
@@ -347,57 +336,6 @@ const I18nManager = {
         });
 
         this.resumeObserver();
-    },
-
-    // ---- dev-only missing capture -------------------------------------
-    // True only when the backend confirmed we run from source (not packaged)
-    // and not hosted web mode. Defaults false until detection resolves.
-    _canCaptureTranslations() {
-        return window.BTT_DEV_MODE === true && !!window.eel && !!window.eel.add_missing_translation_keys;
-    },
-
-    // Reject tokens that should never become catalog keys (the old auto-capture
-    // polluted locale files with these). Variable-baked paths, raw enum/game
-    // ids, and brace-unbalanced templates are dropped.
-    _looksJunky(token) {
-        const s = String(token).trim();
-        if (!s) return true;
-        if (/[A-Za-z]:[\\/]|\/Desktop\/|\/Users\/|Last used:\s*\S|ETA:\s*\d/.test(s)) return true;
-        if (s.indexOf('.') === -1) {
-            if (/^[A-Z][A-Z0-9_]{1,5}$/.test(s)) return true;                 // short ALLCAPS enum
-            if (s.indexOf(' ') === -1 && /^[A-Za-z][A-Za-z0-9]*_[A-Za-z0-9_]*$/.test(s)) return true; // snake/enum id
-        }
-        const opens = (s.match(/\{/g) || []).length;
-        const closes = (s.match(/\}/g) || []).length;
-        if (opens !== closes) return true;
-        return false;
-    },
-
-    _maybeCapture(r) {
-        if (!this._canCaptureTranslations()) return;
-        // In legacy-shape files UI translations live in `content`; a UI miss just
-        // means "untranslated" - never seed symbolic ids into a legacy keys map.
-        if (r.kind === 'ui' && this.legacyShape) return;
-        const token = r.capToken;
-        if (!token || this._looksJunky(token)) return;
-        this.pendingMissing.set(token, r.kind);
-        this.scheduleSync();
-    },
-
-    scheduleSync() {
-        if (!this._canCaptureTranslations()) {
-            this.pendingMissing.clear();
-            return;
-        }
-        if (this.syncTimeout) clearTimeout(this.syncTimeout);
-        this.syncTimeout = setTimeout(() => {
-            if (this._canCaptureTranslations() && this.pendingMissing.size > 0) {
-                const payload = Array.from(this.pendingMissing, ([token, kind]) => ({ token, kind }));
-                console.log(`i18n(dev): syncing ${payload.length} missing key(s) to backend...`);
-                eel.add_missing_translation_keys(this.currentLocale, payload)();
-                this.pendingMissing.clear();
-            }
-        }, 2000);
     },
 
     // ---- language picker ----------------------------------------------

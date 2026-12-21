@@ -1,6 +1,5 @@
-// Pure-browser .tmod unpacker. Loaded alongside the Vue Extract view so the
-// hosted web build (no eel bridge, no filesystem) can still let users extract
-// a .tmod file - they pick it, we parse it locally with DataView +
+// Pure-browser .tmod unpacker. Loaded alongside the Vue Extract view so users
+// can extract a .tmod file without a filesystem - they pick it, we parse it locally with DataView +
 // DecompressionStream, repack as STORED-method zip, and trigger a download.
 //
 // .tmod wire format (mirrors models/trove/mod.py:TMod.read_bytes):
@@ -237,12 +236,10 @@ document.addEventListener('modder_extract_loaded', () => {
     const app = createApp({
         setup() {
             const { store, t } = window.ModderTools;
-            // Web build runs the extraction entirely in-browser — no eel, no
-            // filesystem dialogs. Output is a downloaded .zip.
-            const isWebMode = !!window.BTT_WEB_MODE;
-
+            // Extraction runs entirely in-browser, no filesystem dialogs.
+            // Output is a downloaded .zip.
             const extract = reactive({
-                source: '', dest: ''
+                source: ''
             });
 
             const validationState = reactive({
@@ -258,19 +255,12 @@ document.addEventListener('modder_extract_loaded', () => {
                 if (!validationState.extract) return false;
                 switch (field) {
                     case 'source': return !extract.source;
-                    case 'dest':   return !isWebMode && !extract.dest;
                     default:       return false;
                 }
             };
 
-            const browseExtractSource = async () => {
-                if (isWebMode) {
-                    if (webFileInput.value) webFileInput.value.click();
-                    return;
-                }
-                const fileResp = await eel.ask_tmod_file()();
-                const file = fileResp?.value ?? fileResp?.data?.value ?? fileResp;
-                if (file) extract.source = file;
+            const browseExtractSource = () => {
+                if (webFileInput.value) webFileInput.value.click();
             };
             const onWebFilePicked = (event) => {
                 const f = event.target?.files?.[0];
@@ -278,13 +268,7 @@ document.addEventListener('modder_extract_loaded', () => {
                 pickedFile = f;
                 extract.source = f.name;
             };
-            const browseExtractDest = async () => {
-                const dirResp = await eel.ask_extract_destination()();
-                const dir = dirResp?.value ?? dirResp?.data?.value ?? dirResp;
-                if (dir) extract.dest = dir;
-            };
-
-            const extractInWebMode = async () => {
+            const extractTMod = async () => {
                 validationState.extract = true;
                 if (!pickedFile) {
                     window.showToast(t("modder_tools.please_select_a_source_tmod_file"), true);
@@ -310,37 +294,10 @@ document.addEventListener('modder_extract_loaded', () => {
                 }
             };
 
-            const extractTMod = async () => {
-                if (isWebMode) return extractInWebMode();
-
-                validationState.extract = true;
-                if (!extract.source) return window.showToast(t("modder_tools.please_select_a_source_tmod_file"), true);
-                if (!extract.dest) return window.showToast(t("modder_tools.please_select_a_destination_folder"), true);
-
-                store.isWorking.extracting = true;
-                try {
-                    const result = await window.ModderTools.runQueuedModderOperation({
-                        label: t('modder_tools.extract_tmod_archive'),
-                        operation: 'extract_tmod',
-                        task: () => eel.extract_tmod(extract.source, extract.dest)()
-                    });
-                    if (result.cancelled) {
-                        window.showToast(t('common.extraction_cancelled'));
-                        store.isWorking.extracting = false;
-                        return;
-                    }
-                    if (result.success) window.showToast(t("modder_tools.successfully_extracted_count_files_to_pa_a5ca3e").replace("{count}", result.count).replace("{path}", extract.dest));
-                    else window.showToast(t("modder_tools.failed_to_extract_tmod_error").replace("{error}", result.error), true);
-                } catch (e) {
-                    window.showToast(t("modder_tools.an_unexpected_error_occurred_during_extr_0d9416"), true);
-                }
-                store.isWorking.extracting = false;
-            };
-
             return {
-                t, store, extract, isWebMode, webFileInput,
+                t, store, extract, webFileInput,
                 isExtractFieldInvalid,
-                browseExtractSource, browseExtractDest, onWebFilePicked, extractTMod
+                browseExtractSource, onWebFilePicked, extractTMod
             };
         }
     });

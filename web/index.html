@@ -19,13 +19,12 @@
     <link rel="icon" type="image/x-icon" href="favicon.ico">
 
     <!-- Defer all scripts so they don't block HTML parsing. Order is preserved by `defer`. -->
-    <script defer src="js/tauri_bridge.js"></script>
     <!-- Client-side gem engine: lets web_mode.js run the Gem Simulator offline. -->
     <script defer src="js/gems_and_builds/gem_engine.js"></script>
     <!-- Client-side gem build optimizer: lets web_mode.js calculate Gem Builds offline. -->
     <script defer src="js/gems_and_builds/gem_optimizer.js"></script>
     <script defer src="js/web_mode.js"></script>
-    <!-- Android rotation notifications: registry + scheduler. No-op on web/desktop. -->
+    <!-- Android rotation notifications: registry + scheduler. No-op on web. -->
     <script defer src="js/notifications.js"></script>
     <!-- Vue vendored locally (web/lib) so the app renders fully offline (Android/desktop). -->
     <script defer src="lib/vue.global.prod.js"></script>
@@ -36,7 +35,7 @@
          no shell and never loads main.js — hence its own file. -->
     <script defer src="js/accent.js"></script>
     <script defer src="js/i18n.js"></script>
-    <!-- Live API event stream (backend push on desktop, EventSource on web).
+    <!-- Live API event stream over EventSource.
          Loads before the views so a view can subscribe the moment it mounts. -->
     <script defer src="js/live_feed.js"></script>
     <script defer src="js/main.js"></script>
@@ -95,7 +94,7 @@
             </button>
             <div id="app-title">
                 <span class="app-name-text">Better Trove Tools</span>
-                <span class="app-version-text">Desktop App</span>
+                <span class="app-version-text"></span>
             </div>
         </div>
         <div class="sidebar-nav-scroll">
@@ -146,13 +145,6 @@
         </div>
 
         <ul class="menu sidebar-footer-menu">
-            <li class="sidebar-account-row">
-                <button class="nav-btn" id="account-nav-btn" data-target="account" title="Your Better Trove Tools account">
-                    <i class="fa-solid fa-circle-user nav-icon" id="account-nav-icon"></i>
-                    <img id="account-nav-avatar" class="account-nav-avatar" alt="" hidden>
-                    <span class="nav-text" id="account-nav-label">Account</span>
-                </button>
-            </li>
             <li class="sidebar-footer-icons">
                 <button class="nav-btn nav-btn-icon" id="notifications-shortcut-btn" data-i18n-title="settings.notifications" title="Notifications" aria-label="Notifications">
                     <i class="fa-solid fa-bell nav-icon"></i>
@@ -199,18 +191,6 @@
             <div id="server-time-date">--</div>
             <div id="server-time-clock">--:--:--</div>
             <div class="server-time-hint" data-i18n="app.click_for_time_zones_and_converter">Click for time zones and converter</div>
-        </div>
-
-        <div id="quick-open-card" class="sidebar-quick-open" role="button" tabindex="0" aria-label="Open quick search">
-            <div class="sidebar-quick-open-topline">
-                <span class="sidebar-quick-open-label" data-i18n="app.quick_open">Quick Open</span>
-                <div class="sidebar-quick-open-actions">
-                    <span class="sidebar-quick-open-kbd">Ctrl+K</span>
-                    <button id="quick-open-card-dismiss" class="sidebar-quick-open-dismiss" type="button" aria-label="Dismiss quick open tip">&times;</button>
-                </div>
-            </div>
-            <div class="sidebar-quick-open-title" data-i18n="app.jump_to_any_tool">Jump to any tool</div>
-            <div class="sidebar-quick-open-copy" data-i18n="app.search_tools_switch_views_and_jump_into_ccb569">Search tools, views, and common actions.</div>
         </div>
 
     </nav>
@@ -374,15 +354,6 @@
                     <button id="global-confirm-ok" class="danger-btn">Confirm</button>
                 </div>
             </div>
-        </div>
-    </div>
-
-    <div id="app-update-overlay" class="app-overlay app-overlay-blur app-overlay-top" style="display: none;">
-        <div class="app-update-overlay-card" role="dialog" aria-modal="true" aria-labelledby="app-update-overlay-title" aria-describedby="app-update-overlay-message">
-            <div class="app-update-overlay-icon"><i class="fa-solid fa-cloud-arrow-down fa-bounce"></i></div>
-            <h2 id="app-update-overlay-title">Updating Better Trove Tools</h2>
-            <p id="app-update-overlay-message">Downloading the installer and preparing the update. The app will close and reopen automatically.</p>
-            <div class="app-update-overlay-spinner"><i class="fa-solid fa-circle-notch fa-spin"></i></div>
         </div>
     </div>
 

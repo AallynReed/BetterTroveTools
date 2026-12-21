@@ -18,7 +18,6 @@ document.addEventListener('home_loaded', () => {
     const SECTION_COLLAPSED_PREF_KEY = 'home_section_collapsed_v1';
     const DENSITY_PREF_KEY = 'home_density_v1';
     const QUICK_TOOLS_PREF_KEY = 'home_quick_tools_v1';
-    const WHATS_NEW_PREF_KEY = 'home_whats_new_seen_version_v1';
     const SUPPORT_CARD_PREF_KEY = 'home_support_card_dismissed_v1';
     const NAV_VISITS_PREF_KEY = 'home_nav_visits';
     const NEWS_CATEGORY_PREF_KEY = 'home_news_category_v1';
@@ -30,21 +29,20 @@ document.addEventListener('home_loaded', () => {
         { id: 'gems_and_builds:star-chart', label: 'Star Chart', icon: 'fa-star', target: 'gems_and_builds', gemsTab: 'star-chart' },
         { id: 'gems_and_builds:gem-evaluator', label: 'Gem Evaluator', icon: 'fa-magnifying-glass-chart', target: 'gems_and_builds', gemsTab: 'gem-evaluator' },
         { id: 'gems_and_builds:gem-simulator', label: 'Gem Simulator', icon: 'fa-gem', target: 'gems_and_builds', gemsTab: 'gem-simulator' },
-        { id: 'mod_manager:mod_manager', label: 'My Mods', icon: 'fa-cubes', target: 'mod_manager', mmSection: 'mod_manager' },
-        { id: 'mod_manager:trovesaurus', label: 'Trovesaurus', icon: 'fa-folder-open', target: 'mod_manager', mmSection: 'trovesaurus' },
-        { id: 'game_explorer:file_explorer', label: 'File Explorer', icon: 'fa-folder-tree', target: 'game_explorer', gxTab: 'tab-explorer' },
-        { id: 'game_explorer:update_tracker', label: 'Update Tracker', icon: 'fa-satellite-dish', target: 'game_explorer', gxTab: 'tab-tracker' },
-        { id: 'modder_tools:build', label: 'Build TMod', icon: 'fa-hammer', target: 'modder_tools', modderTab: 'build' },
-        { id: 'modder_tools:extract', label: 'Extract TMod', icon: 'fa-box-open', target: 'modder_tools', modderTab: 'extract' },
+        { id: 'mod_manager:mod_manager', label: 'My Mods', icon: 'fa-cubes', target: 'mod_manager' },
+        { id: 'mod_manager:trovesaurus', label: 'Trovesaurus', icon: 'fa-folder-open', target: 'mod_manager' },
+        { id: 'game_explorer:file_explorer', label: 'File Explorer', icon: 'fa-folder-tree', target: 'game_explorer' },
+        { id: 'game_explorer:update_tracker', label: 'Update Tracker', icon: 'fa-satellite-dish', target: 'game_explorer' },
+        { id: 'modder_tools:extract', label: 'Extract TMod', icon: 'fa-box-open', target: 'modder_tools' },
         { id: 'calculators', label: 'Calculators', icon: 'fa-calculator', target: 'calculators' },
-        { id: 'codexes:allies', label: 'Ally Codex', icon: 'fa-paw', target: 'codexes', codexTab: 'allies', beta: true },
-        { id: 'codexes:mounts', label: 'Mount Codex', icon: 'fa-horse', target: 'codexes', codexTab: 'mounts', beta: true },
-        { id: 'codexes:dragons', label: 'Dragon Codex', icon: 'fa-dragon', target: 'codexes', codexTab: 'dragons', beta: true },
-        { id: 'codexes:mementos', label: 'Memento Codex', icon: 'fa-scroll', target: 'codexes', codexTab: 'mementos', beta: true },
-        { id: 'codexes:recipes', label: 'Recipe Codex', icon: 'fa-book', target: 'codexes', codexTab: 'recipes', beta: true },
-        { id: 'codexes:items', label: 'Item Codex', icon: 'fa-box', target: 'codexes', codexTab: 'items', beta: true },
-        { id: 'codexes:fish', label: 'Fish Codex', icon: 'fa-fish', target: 'codexes', codexTab: 'fish', beta: true },
-        { id: 'codexes:badges', label: 'Badge Codex', icon: 'fa-shield-halved', target: 'codexes', codexTab: 'badges', beta: true }
+        { id: 'codexes:allies', label: 'Ally Codex', icon: 'fa-paw', target: 'codexes', beta: true },
+        { id: 'codexes:mounts', label: 'Mount Codex', icon: 'fa-horse', target: 'codexes', beta: true },
+        { id: 'codexes:dragons', label: 'Dragon Codex', icon: 'fa-dragon', target: 'codexes', beta: true },
+        { id: 'codexes:mementos', label: 'Memento Codex', icon: 'fa-scroll', target: 'codexes', beta: true },
+        { id: 'codexes:recipes', label: 'Recipe Codex', icon: 'fa-book', target: 'codexes', beta: true },
+        { id: 'codexes:items', label: 'Item Codex', icon: 'fa-box', target: 'codexes', beta: true },
+        { id: 'codexes:fish', label: 'Fish Codex', icon: 'fa-fish', target: 'codexes', beta: true },
+        { id: 'codexes:badges', label: 'Badge Codex', icon: 'fa-shield-halved', target: 'codexes', beta: true }
     ];
     const DEFAULT_QUICK_TOOLS = [
         'gems_and_builds:gem-builds',
@@ -154,8 +152,6 @@ document.addEventListener('home_loaded', () => {
             const quickToolsEditing = ref(false);
             const quickToolsEditingSlot = ref(-1);
             const navVisits = ref({});
-            const whatsNewRelease = ref(null);
-            const whatsNewDismissed = ref(false);
             // Support card: hidden once the user dismisses, period. They can
             // still reach the donate flow from the sidebar at any time.
             const supportCardDismissed = ref(
@@ -169,55 +165,6 @@ document.addEventListener('home_loaded', () => {
 
             const openUrl = (url) => eel.open_url_in_browser(url)();
 
-            // --- Giveaway joining (desktop + signed in) -------------------------
-            // On desktop a signed-in user can enter giveaways in-app; signed-out
-            // users get a sign-in hint. On web/Android (no eel auth) we keep the
-            // existing "open the website" behaviour.
-            const GIVEAWAYS_URL = 'https://trove.aallyn.net/giveaways';
-            const isGiveawayWebMode = window.BTT_WEB_MODE === true;
-            const giveawayLoggedIn = ref(!!(window.BTTAccount && window.BTTAccount.state.authenticated));
-            const enteredGiveaways = ref(new Set());
-            const joiningGiveaway = ref('');
-            let unsubGiveawayAccount = null;
-
-            const isGiveawayEntered = (id) => enteredGiveaways.value.has(id);
-
-            const refreshMyGiveaways = async () => {
-                if (isGiveawayWebMode || !giveawayLoggedIn.value || !window.eel || !eel.site_giveaway_mine) {
-                    enteredGiveaways.value = new Set();
-                    return;
-                }
-                try {
-                    const res = await eel.site_giveaway_mine()();
-                    if (res && res.success && res.data) enteredGiveaways.value = new Set(res.data.giveaway_ids || []);
-                } catch (e) { /* offline / not signed in */ }
-            };
-
-            const giveawaySignIn = () => {
-                giveawayModal.show = false;
-                if (window.loadView) window.loadView('account');
-            };
-
-            const joinGiveaway = async (g) => {
-                if (isGiveawayWebMode) { openUrl(GIVEAWAYS_URL); return; }
-                if (!giveawayLoggedIn.value) { giveawaySignIn(); return; }
-                if (joiningGiveaway.value || isGiveawayEntered(g.id)) return;
-                joiningGiveaway.value = g.id;
-                try {
-                    const res = await eel.site_giveaway_enter(g.id)();
-                    if (res && res.success && res.data && res.data.entered) {
-                        enteredGiveaways.value = new Set([...enteredGiveaways.value, g.id]);
-                        const raw = giveaways.data.find(x => x.id === g.id);
-                        if (raw && typeof res.data.entry_count === 'number') raw.entry_count = res.data.entry_count;
-                        if (window.showToast) window.showToast(t('home.giveaways.entered_toast'));
-                    } else if (window.showToast) {
-                        window.showToast((res && res.error) || t('home.giveaways.enter_failed'), true);
-                    }
-                } catch (e) {
-                    if (window.showToast) window.showToast(t('home.giveaways.enter_failed'), true);
-                }
-                joiningGiveaway.value = '';
-            };
             // The Vue template ref binds asynchronously and the eel-backed
             // desktop WebView has historically had quirks with scrollBy +
             // behavior:'smooth'. Fall back to walking the carousel's children
@@ -417,7 +364,7 @@ document.addEventListener('home_loaded', () => {
             const isWebUnavailable = (target) => {
                 if (!target) return false;
                 const blocked = window.BTT_UNAVAILABLE_WEB_VIEWS || [];
-                return window.BTT_WEB_MODE === true && blocked.includes(target);
+                return blocked.includes(target);
             };
 
             const navigateToTool = (tool) => {
@@ -425,11 +372,7 @@ document.addEventListener('home_loaded', () => {
                 document.dispatchEvent(new CustomEvent('btt_navigate', {
                     detail: {
                         target: tool.target,
-                        modderTab: tool.modderTab,
-                        gxTab: tool.gxTab,
-                        mmSection: tool.mmSection,
-                        gemsTab: tool.gemsTab,
-                        codexTab: tool.codexTab
+                        gemsTab: tool.gemsTab
                     }
                 }));
             };
@@ -484,45 +427,6 @@ document.addEventListener('home_loaded', () => {
                 const betaHidden = window.AppSettings ? window.AppSettings.get('hide_beta_features', false) === true : false;
                 return QUICK_TOOLS_CATALOG.filter(t => !isWebUnavailable(t.target) && !(t.beta && betaHidden));
             });
-
-            const loadWhatsNew = async () => {
-                if (window.BTT_WEB_MODE) return;
-                try {
-                    let releases = window.BTT_GH_RELEASES;
-                    if (!releases) {
-                        const res = await fetch('https://api.github.com/repos/AallynReed/BetterTroveTools/releases?per_page=3');
-                        if (!res.ok) return;
-                        releases = await res.json();
-                        window.BTT_GH_RELEASES = releases;
-                    }
-                    const latest = Array.isArray(releases)
-                        ? releases.find(r => r && !r.draft && !r.prerelease)
-                        : null;
-                    if (!latest) return;
-                    const body = (latest.body || '').split(/\r?\n/)
-                        .map(line => line.replace(/^[#\-*\s>]+/, '').trim())
-                        .filter(Boolean);
-                    whatsNewRelease.value = {
-                        tag: latest.tag_name,
-                        name: latest.name || latest.tag_name,
-                        url: latest.html_url,
-                        headline: body[0] || (latest.name || latest.tag_name),
-                        publishedAt: latest.published_at
-                    };
-                    if (window.AppSettings) {
-                        const seen = window.AppSettings.getPref(WHATS_NEW_PREF_KEY, '');
-                        whatsNewDismissed.value = seen === latest.tag_name;
-                    }
-                } catch {}
-            };
-            const dismissWhatsNew = () => {
-                if (!whatsNewRelease.value) return;
-                whatsNewDismissed.value = true;
-                if (window.AppSettings) {
-                    window.AppSettings.setPrefSync(WHATS_NEW_PREF_KEY, whatsNewRelease.value.tag);
-                }
-            };
-            const whatsNewVisible = computed(() => !!whatsNewRelease.value && !whatsNewDismissed.value);
 
             const supportCardVisible = computed(() => !supportCardDismissed.value);
             const dismissSupportCard = () => {
@@ -707,13 +611,10 @@ document.addEventListener('home_loaded', () => {
                 if (isDisposed) return;
                 mediaData.bilibili.loading = false;
                 if (response?.success && response.data) {
-                    // Bilibili thumbnails (hdslb.com) need a Referer-injecting proxy.
-                    // Desktop serves one locally; the web/Android builds have no local
-                    // server, so route through the Kiwi API's proxy (reachable on every
+                    // Bilibili thumbnails (hdslb.com) need a Referer-injecting proxy,
+                    // so route through the Kiwi API's proxy (reachable on every
                     // platform — cross-origin <img> loads aren't subject to CORS).
-                    const biliImgBase = window.BTT_WEB_MODE
-                        ? 'https://api.aallyn.net/v1/feeds/bilibili/image'
-                        : `${window.BTT_BACKEND_ORIGIN || ''}/proxy/bilibili_image`;
+                    const biliImgBase = 'https://api.aallyn.net/v1/feeds/bilibili/image';
                     mediaData.bilibili.data = response.data.sort((a, b) => new Date(b.published_at) - new Date(a.published_at)).map(v => ({
                         url: v.url, thumb: `${biliImgBase}?url=${encodeURIComponent(v.thumbnail_url)}`, title: v.title, channel: v.channel,
                         badgeHtml: getTimeAgo(v.published_at),
@@ -950,7 +851,7 @@ document.addEventListener('home_loaded', () => {
                 };
             });
 
-            const openGiveawayModal = () => { giveawayModal.show = true; refreshMyGiveaways(); };
+            const openGiveawayModal = () => { giveawayModal.show = true; };
 
             // Tiles hide themselves entirely on fetch failure (Kiwi API down,
             // CORS reject, etc.) so the home page declutters instead of showing
@@ -1915,23 +1816,11 @@ document.addEventListener('home_loaded', () => {
                     refreshNavVisits();
                     hydratingHomePrefs = false;
                 }
-                loadWhatsNew();
                 visitsTickInterval.value = setInterval(refreshNavVisits, 5000);
-
-                // Track sign-in state for in-app giveaway entry (desktop only).
-                if (window.BTTAccount) {
-                    giveawayLoggedIn.value = !!window.BTTAccount.state.authenticated;
-                    unsubGiveawayAccount = window.BTTAccount.onChange((s) => {
-                        giveawayLoggedIn.value = !!s.authenticated;
-                        refreshMyGiveaways();
-                    });
-                    refreshMyGiveaways();
-                }
             });
 
             onUnmounted(() => {
                 if (visitsTickInterval.value) clearInterval(visitsTickInterval.value);
-                if (unsubGiveawayAccount) unsubGiveawayAccount();
             });
 
             watch(nowSec, () => {
@@ -1945,7 +1834,6 @@ document.addEventListener('home_loaded', () => {
                 giveaways, upcomingGiveaways, endedGiveaways,
                 mappedGiveaways, mappedUpcoming, mappedEnded,
                 giveawayModal, giveawayTileSummary, openGiveawayModal,
-                isGiveawayWebMode, giveawayLoggedIn, isGiveawayEntered, joiningGiveaway, joinGiveaway, giveawaySignIn,
                 activity, mappedActivity, showActivityTile, showGiveawayTile, showStatRow, merchantCards, chaosChestCard,
                 scrollCarousel, scrollNewsCarousel, toggleNewsCollapsed, openUrl, openBuffSchedule, openMerchantSchedule,
                 rotationModal, calendarModal, calendarData, loadYearlyCalendar, centerCalendarToday,
@@ -1958,7 +1846,6 @@ document.addEventListener('home_loaded', () => {
                 quickToolsMode, quickToolsList, quickToolsCatalogVisible, quickToolsEditingSlot, quickToolsEditing,
                 startQuickToolsEditing, finishQuickToolsEditing, useAutoQuickTools,
                 openQuickToolSlotEditor, setQuickToolAtSlot, clearQuickToolSlot, navigateToTool,
-                whatsNewRelease, whatsNewVisible, dismissWhatsNew,
                 supportCardVisible, dismissSupportCard, openSupport,
                 nowStripItems, newsCategoriesAvailable, newsActiveCategory, setNewsCategory,
                 serverTimeNowText, isWebUnavailable

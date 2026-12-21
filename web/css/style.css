@@ -212,19 +212,6 @@ body {
     overscroll-behavior: none;
 }
 
-body.app-update-active {
-    cursor: progress;
-}
-
-body.app-update-active #sidebar,
-body.app-update-active #view-container,
-body.app-update-active #job-queue-toggle,
-body.app-update-active #job-queue-panel,
-body.app-update-active #network-tracker-vue-app {
-    pointer-events: none;
-    user-select: none;
-}
-
 /* Mobile shell elements (top bar, drawer backdrop). Hidden on desktop; the
    <=900px media query below turns them on and converts #sidebar into a drawer. */
 #mobile-topbar,
@@ -519,24 +506,6 @@ body.app-update-active #network-tracker-vue-app {
     background: rgba(255,255,255,0.06);
     color: inherit;
 }
-
-/* Sidebar account chip: the Discord avatar replaces the fallback icon once
-   signed in. Sized + rounded HERE (globally) — NOT in account.css — because the
-   sidebar chip is always present, but account.css only loads while the Account
-   view is active (so a view-scoped rule left the avatar huge + square off-tab). */
-.account-nav-avatar {
-    min-width: 24px;
-    width: 24px;
-    height: 24px;
-    border-radius: var(--radius-circle);
-    object-fit: cover;
-    flex-shrink: 0;
-}
-
-/* Account is a desktop-only feature (needs the eel auth backend) — hide its
-   sidebar entry entirely on the web + Android builds. The manage Mods/Modpacks
-   tabs are already hidden there via their isWebMode/loggedIn gates. */
-.btt-web #account-nav-btn { display: none; }
 
 .nav-text {
     white-space: nowrap;
@@ -891,16 +860,6 @@ body.app-update-active #network-tracker-vue-app {
     margin-bottom: 8px;
 }
 
-/* Account row: the account button flexes to fill the width. */
-.sidebar-account-row {
-    display: flex;
-    align-items: stretch;
-    gap: 6px;
-}
-.sidebar-account-row > #account-nav-btn {
-    flex: 1 1 auto;
-    min-width: 0;
-}
 /* Hosted web build has no notifications system — hide the bell there (but keep
    it on Android, which is btt-web AND btt-native, and on the desktop app). */
 html.btt-web:not(.btt-native) #notifications-shortcut-btn {
@@ -1103,13 +1062,6 @@ html.btt-web:not(.btt-native) #notifications-shortcut-btn {
     border-top: 1px solid var(--border-color);
 }
 
-.panel-card {
-    background: linear-gradient(160deg, rgba(255,255,255,0.03), rgba(0,0,0,0.16));
-    border: 1px solid rgba(255,255,255,0.08);
-    border-radius: var(--radius-surface);
-    padding: 14px;
-}
-
 .ui-state {
     display: flex;
     align-items: center;
@@ -1145,13 +1097,6 @@ html.btt-web:not(.btt-native) #notifications-shortcut-btn {
     border-color: rgba(var(--danger-rgb), 0.3);
     background: rgba(var(--danger-rgb), 0.08);
     color: var(--danger-ink);
-}
-
-.ui-state-warning {
-    border-style: solid;
-    border-color: rgba(var(--warning-rgb), 0.3);
-    background: rgba(var(--warning-rgb), 0.08);
-    color: var(--warning);
 }
 
 .ui-state-stacked {
@@ -1315,123 +1260,9 @@ html.btt-web:not(.btt-native) #notifications-shortcut-btn {
     overflow: visible;
 }
 
-.sidebar-quick-open {
-    margin: 0 10px 14px;
-    padding: 12px 14px;
-    text-align: left;
-    border: 1px solid rgba(var(--accent-rgb), 0.32);
-    background: linear-gradient(135deg, rgba(var(--accent-rgb), 0.18), rgba(0,0,0,0.16));
-    border-radius: var(--radius-surface);
-    display: flex;
-    flex-direction: column;
-    gap: 5px;
-    transition: transform 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
-    cursor: pointer;
-    color: var(--text-main);
-}
-
-/* Hide the Ctrl+K Quick Open card in web and Android — neither has a
-   meaningful keyboard shortcut affordance (web users use the address bar /
-   omnibox shortcuts; Android has no Ctrl key). Desktop keeps it. */
-.btt-web #quick-open-card { display: none !important; }
-
-.sidebar-quick-open:hover {
-    transform: translateY(-1px);
-    border-color: rgba(var(--accent-rgb), 0.68);
-}
-
-.sidebar-quick-open-topline {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: 8px;
-}
-
-.sidebar-quick-open-actions {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-}
-
-.sidebar-quick-open-label {
-    font-size: var(--t-fs-micro);
-    text-transform: uppercase;
-    letter-spacing: 1px;
-    font-weight: 800;
-    color: var(--accent-blue);
-}
-
-.sidebar-quick-open-kbd {
-    font-size: var(--t-fs-label);
-    font-weight: 800;
-    color: var(--text-main);
-    border: 1px solid rgba(255,255,255,0.25);
-    background: rgba(0,0,0,0.22);
-    border-radius: var(--radius-pill);
-    padding: 3px 8px;
-    white-space: nowrap;
-}
-
-/* Android (BTT_NATIVE) has no keyboard, so keyboard-shortcut hints are useless:
-   * the "Ctrl+K" badge on the sidebar Quick Open card,
-   * the dismiss "×" (the card stops being a "tip" once the shortcut is gone),
-   * the command-palette footer row of Ctrl/Cmd+K / arrow / Enter / Esc hints.
-   The Quick Open card itself stays — it's still a tap-to-search affordance. */
-html.btt-native .sidebar-quick-open-kbd,
-html.btt-native .sidebar-quick-open-dismiss,
+/* Android (BTT_NATIVE) has no keyboard, so the command-palette footer row of
+   Ctrl/Cmd+K / arrow / Enter / Esc hints is useless there. */
 html.btt-native .command-palette-footer { display: none !important; }
-
-.sidebar-quick-open-dismiss {
-    width: 24px;
-    height: 24px;
-    border-radius: var(--radius-pill);
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    font-size: var(--t-fs-h2);
-    color: rgba(255,255,255,0.86);
-    background: rgba(0,0,0,0.18);
-    border: 1px solid rgba(255,255,255,0.14);
-    cursor: pointer;
-    transition: background 0.2s ease, border-color 0.2s ease, color 0.2s ease;
-}
-
-.sidebar-quick-open-dismiss:hover,
-.sidebar-quick-open-dismiss:focus-visible {
-    background: rgba(0,0,0,0.3);
-    border-color: rgba(255,255,255,0.28);
-    color: var(--text-main);
-}
-
-.sidebar-quick-open-title {
-    font-size: var(--t-fs-body);
-    font-weight: 800;
-    color: var(--text-main);
-}
-
-.sidebar-quick-open-copy {
-    font-size: var(--t-fs-label);
-    line-height: 1.35;
-    color: rgba(255,255,255,0.78);
-}
-
-#sidebar.collapsed .sidebar-quick-open {
-    opacity: 0;
-    pointer-events: none;
-    padding: 0;
-    height: 0;
-    overflow: hidden;
-    margin: 0 10px 0;
-}
-
-#sidebar.collapsed:hover .sidebar-quick-open {
-    opacity: 1;
-    pointer-events: auto;
-    padding: 12px 14px;
-    height: auto;
-    overflow: visible;
-    margin: 0 10px 14px;
-}
 
 .server-time-modal-card {
     background: var(--bg-panel);
@@ -1813,58 +1644,6 @@ html.btt-native .command-palette-footer { display: none !important; }
     line-height: 1.4;
 }
 
-.search-shortcut-hint {
-    margin-top: 10px;
-    margin-bottom: 10px;
-    font-size: var(--t-fs-label);
-    color: var(--text-muted);
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    padding: 6px 10px;
-    border-radius: var(--radius-control);
-    border: 1px solid rgba(255, 255, 255, 0.08);
-    background: rgba(255, 255, 255, 0.03);
-    max-width: 100%;
-    line-height: 1.35;
-}
-
-.search-shortcut-hint::before {
-    content: "\f0eb";
-    font-family: "Font Awesome 6 Free";
-    font-weight: 900;
-    color: var(--accent-blue);
-    font-size: var(--t-fs-label);
-    line-height: 1;
-}
-
-.search-shortcut-hint > span {
-    flex: 1;
-    min-width: 0;
-}
-
-.search-shortcut-dismiss {
-    margin-left: auto;
-    border: 1px solid rgba(255, 255, 255, 0.15);
-    background: rgba(0, 0, 0, 0.2);
-    color: var(--text-muted);
-    width: 20px;
-    height: 20px;
-    border-radius: var(--radius-pill);
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    cursor: pointer;
-    flex-shrink: 0;
-    transition: background-color var(--dur-fast) var(--t-ease), background var(--dur-fast) var(--t-ease), border-color var(--dur-fast) var(--t-ease), color var(--dur-fast) var(--t-ease), transform var(--dur-fast) var(--t-ease), opacity var(--dur-fast) var(--t-ease);
-}
-
-.search-shortcut-dismiss:hover {
-    border-color: var(--accent-blue);
-    color: var(--text-main);
-    background: rgba(var(--accent-rgb), 0.15);
-}
-
 .context-menu {
     position: fixed;
     background: var(--bg-panel);
@@ -1918,29 +1697,6 @@ html.btt-native .command-palette-footer { display: none !important; }
     opacity: 0.5;
     cursor: not-allowed;
     filter: none;
-}
-
-/* The genuine ghost: tertiary and destructive-adjacent actions. */
-.ghost-btn {
-    background: transparent;
-    color: var(--text-muted);
-    border: 1px solid var(--border-color);
-    padding: var(--t-2) var(--t-3);
-    min-height: var(--control-height);
-    font-size: var(--t-fs-body);
-    border-radius: var(--radius-control);
-    cursor: pointer;
-    transition: border-color var(--dur) var(--t-ease), color var(--dur) var(--t-ease);
-}
-
-.ghost-btn:hover {
-    border-color: var(--accent-blue);
-    color: var(--text-main);
-}
-
-.ghost-btn:disabled {
-    opacity: 0.5;
-    cursor: not-allowed;
 }
 
 .global-modal-overlay {
@@ -2116,114 +1872,6 @@ html.btt-native .command-palette-footer { display: none !important; }
     justify-content: flex-end;
     gap: 10px;
     margin-left: auto;
-}
-
-.app-update-overlay-card {
-    width: min(calc(92 * var(--vw)), 520px);
-    padding: var(--t-6) var(--modal-padding);
-    border-radius: var(--radius-surface);
-    border: 1px solid rgba(var(--accent-rgb), 0.28);
-    background:
-        radial-gradient(120% 120% at 0% 0%, rgba(var(--accent-rgb), 0.18), transparent 55%),
-        linear-gradient(160deg, rgba(255,255,255,0.06), rgba(5,10,18,0.92)),
-        var(--bg-panel);
-    box-shadow: var(--shadow-modal);
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    text-align: center;
-    gap: 16px;
-}
-
-.app-update-overlay-icon {
-    width: 72px;
-    height: 72px;
-    border-radius: var(--radius-circle);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    font-size: var(--t-fs-title);
-    color: var(--text-main);
-    background: linear-gradient(180deg, rgba(var(--accent-rgb), 0.85), rgba(var(--accent-rgb), 0.45));
-}
-
-.app-update-overlay-card h2 {
-    margin: 0;
-    color: var(--text-main);
-    font-size: var(--t-fs-title);
-    line-height: 1.2;
-}
-
-.app-update-overlay-card p {
-    margin: 0;
-    color: var(--text-muted);
-    line-height: 1.55;
-    max-width: 42ch;
-}
-
-.app-update-overlay-spinner {
-    font-size: var(--t-fs-h2);
-    color: var(--accent-blue);
-}
-
-.onboarding-tour {
-    margin: 10px 0 14px;
-    padding: 14px;
-    border-radius: var(--radius-surface);
-    border: 1px solid rgba(var(--accent-rgb), 0.45);
-    background: linear-gradient(135deg, rgba(var(--accent-rgb), 0.16), rgba(0, 0, 0, 0.18));
-}
-
-.onboarding-tour-header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    margin-bottom: 8px;
-}
-
-.onboarding-tour-title {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    font-size: var(--t-fs-body);
-    font-weight: 700;
-    color: var(--text-main);
-}
-
-.onboarding-tour-steps {
-    margin: 0;
-    padding-left: 20px;
-    color: var(--text-main);
-    font-size: var(--t-fs-body);
-    line-height: 1.45;
-}
-
-.onboarding-tour-actions {
-    margin-top: 10px;
-    display: flex;
-    gap: 8px;
-    flex-wrap: wrap;
-}
-
-.onboarding-tour-actions .secondary-btn {
-    padding: 7px 11px;
-    font-size: var(--t-fs-label);
-}
-
-.onboarding-dismiss {
-    border: 1px solid var(--border-color);
-    background: transparent;
-    color: var(--text-muted);
-    border-radius: var(--radius-pill);
-    padding: 6px 10px;
-    font-size: var(--t-fs-label);
-    cursor: pointer;
-}
-
-.onboarding-dismiss:hover {
-    color: var(--text-main);
-    border-color: var(--accent-blue);
 }
 
 .network-status-indicator {
@@ -2848,8 +2496,7 @@ html.btt-native .command-palette-footer { display: none !important; }
     }
 
     #sidebar.collapsed .sidebar-lang-container,
-    #sidebar.collapsed #server-time-wrapper,
-    #sidebar.collapsed .sidebar-quick-open {
+    #sidebar.collapsed #server-time-wrapper {
         opacity: 1;
         pointer-events: auto;
         display: flex;
