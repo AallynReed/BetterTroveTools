@@ -63,6 +63,32 @@ jobs:
           Move-Item -Path $msi.FullName -Destination ".\$name"
           gh release upload "$env:RELEASE_TAG" "$name" --clobber
 
+  native-windows:
+    name: Windows native preview
+    runs-on: windows-latest
+    permissions:
+      contents: write  # uploads the zip as a release asset
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.RELEASE_TAG }}
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Build the native app
+        run: cargo build --release -p btt-native
+
+      - name: Zip the app with its resources
+        run: ./native/package.ps1 -Exe target/release/btt-native.exe -Out "BetterTroveTools-$env:RELEASE_TAG-native-preview.zip"
+
+      - name: Upload the zip to the release
+        env:
+          GH_TOKEN: ${{ secrets.COMPILER || github.token }}
+        run: gh release upload "$env:RELEASE_TAG" "BetterTroveTools-$env:RELEASE_TAG-native-preview.zip" --clobber
+
   linux:
     name: Linux AppImage and deb
     runs-on: ubuntu-22.04
