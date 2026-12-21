@@ -5,7 +5,7 @@ use serde::de::DeserializeOwned;
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
 
-use crate::core::{call, envelope, typed};
+use crate::core::{blocking, call, envelope, typed};
 
 fn decode<T: DeserializeOwned>(name: &str, v: Value) -> Result<T, String> {
     serde_json::from_value(v).map_err(|e| format!("{name}: {e}"))
@@ -63,6 +63,36 @@ pub fn save_template(name: String, code: String) -> Task<Result<(), String>> {
 
 pub fn delete_template(name: String) -> Task<Result<(), String>> {
     typed("delete_star_chart_template", vec![json!(name)], |v| envelope(v).map(|_| ()))
+}
+
+/// Asks where to save `text` and writes it; the saved path, or `None` when cancelled.
+pub fn save_templates_file(title: String, text: String) -> Task<Result<Option<String>, String>> {
+    blocking("star-chart-export", move || {
+        let dialog = btt_core::Dialog::new(&title).default_name(super::templates::FILE_NAME).filter("JSON", &["json"]);
+        let Some(mut path) = crate::host::file_dialog(dialog).save_file() else { return Ok(None) };
+        if path.extension().is_none() {
+            path.set_extension("json");
+        }
+        std::fs::write(&path, text).map_err(|e| e.to_string())?;
+        Ok(Some(path.display().to_string()))
+    })
+    .map(|r| r.and_then(|inner| inner))
+}
+
+/// Asks for a templates file and reads it; `None` when cancelled.
+pub fn read_templates_file(title: String) -> Task<Result<Option<String>, String>> {
+    blocking("star-chart-import", move || {
+        let dialog = btt_core::Dialog::new(&title).filter("JSON", &["json"]);
+        let Some(path) = crate::host::file_dialog(dialog).pick_file() else { return Ok(None) };
+        let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
+        Ok(Some(String::from_utf8_lossy(&bytes).into_owned()))
+    })
+    .map(|r| r.and_then(|inner| inner))
+}
+
+/// Opens the file manager with `path` selected.
+pub fn show_in_folder(path: String) -> Task<Result<(), String>> {
+    typed("open_path_in_explorer", vec![json!(path), json!(true)], |v| envelope(v).map(|_| ()))
 }
 
 #[derive(Debug, Clone, Deserialize)]

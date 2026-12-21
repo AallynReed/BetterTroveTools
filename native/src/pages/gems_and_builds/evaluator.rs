@@ -576,7 +576,7 @@ fn form_panel(state: &State) -> El<'_, Msg> {
                 text(spread, FS_LABEL, INK, Weight::Bold),
                 help(t("gems.gem_evaluator.extra_containers_behind_each_stat_in_the_baf599")),
                 Space::new().width(Length::Fill),
-                button(Kind::Secondary, None, guess_caption, (!state.guessing && state.can_guess()).then_some(Msg::Guess)),
+                tip(button(Kind::Secondary, None, guess_caption, (!state.guessing && state.can_guess()).then_some(Msg::Guess)), format!("{}: Ctrl+G", t("gems.gem_evaluator.hotkey"))),
             ]
             .spacing(S1)
             .align_y(Alignment::Center),

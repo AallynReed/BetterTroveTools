@@ -24,6 +24,7 @@
     "native.gems.augment_stat": "Augment Stat",
     "native.gems.clear_all_nodes": "Clear All Nodes",
     "native.gems.select_all_nodes": "Select All Nodes",
+    "native.gems.templates_saved_to_path": "Templates saved to {path}.",
     "native.modder_tools.copy": "Copy",
     "native.mod_manager.menu_choose_variant": "Choose Variant...",
     "native.mod_manager.menu_copy_name": "Copy Mod Name",

@@ -3,12 +3,12 @@ use std::sync::Once;
 
 use serde_json::{json, Value};
 
-const SCRATCH: &str = r"S:\Claude Work\BetterTroveTools\native-ui\gems";
+const SCRATCH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../target/native-tests/gems");
 
 pub fn core_ready() {
     static INIT: Once = Once::new();
     INIT.call_once(|| {
-        let dir = PathBuf::from(SCRATCH).join("test-profile");
+        let dir = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../target/native-tests/profile"));
         std::fs::create_dir_all(&dir).unwrap();
         std::env::set_var("APPDATA", &dir);
         let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).parent().unwrap().to_path_buf();

@@ -10,6 +10,7 @@ use serde_json::{json, Value};
 use super::api;
 use super::chart::{Chart, ChartScene, Click, Hit, Kind as NodeKind, Marks, Selection};
 use super::fmt;
+use super::templates;
 use super::ui::*;
 use crate::i18n::t;
 use crate::pages::{Cx, MenuItem};
@@ -55,6 +56,8 @@ pub struct State {
     revision: u64,
     modal: Option<Modal>,
     name: String,
+    importing: bool,
+    imported: usize,
 }
 
 impl Default for State {
@@ -79,6 +82,8 @@ impl Default for State {
             revision: 0,
             modal: None,
             name: String::new(),
+            importing: false,
+            imported: 0,
         }
     }
 }
@@ -113,6 +118,12 @@ pub enum Msg {
     Overwrite(String, String, Option<String>),
     Saved(Result<(), String>, String, Option<String>),
     Deleted(Result<(), String>, String),
+    Export,
+    Exported(Result<Option<String>, String>),
+    Import,
+    ImportRead(Result<Option<String>, String>),
+    ImportSaved(bool),
+    ImportDone,
 }
 
 impl State {
@@ -461,6 +472,39 @@ pub fn update(state: &mut State, msg: Msg, cx: &mut Cx) -> Task<Msg> {
             }
             Err(_) => cx.toast_problem(t("gems.star_chart.error_deleting_template")),
         },
+        Msg::Export => {
+            if state.templates.is_empty() {
+                cx.toast_problem(t("gems.star_chart.no_templates_to_export"));
+                return Task::none();
+            }
+            return api::save_templates_file(t("gems.star_chart.export_all_templates_to_a_file"), templates::to_json(&state.templates)).map(Msg::Exported);
+        }
+        Msg::Exported(Ok(Some(path))) => cx.toast(t("native.gems.templates_saved_to_path").replace("{path}", &path)),
+        Msg::Exported(Ok(None)) => {}
+        Msg::Exported(Err(e)) => cx.toast_problem(e),
+        Msg::Import => {
+            if !state.importing {
+                return api::read_templates_file(t("gems.star_chart.import_templates_from_a_file")).map(Msg::ImportRead);
+            }
+        }
+        Msg::ImportRead(Ok(None)) => {}
+        Msg::ImportRead(Err(e)) => cx.toast_problem(e),
+        Msg::ImportRead(Ok(Some(text))) => match templates::parse(&text) {
+            Err(templates::Bad::Invalid) => cx.toast_problem(t("gems.star_chart.invalid_templates_file")),
+            Err(templates::Bad::Empty) => cx.toast_problem(t("gems.star_chart.no_valid_templates_in_file")),
+            Ok(entries) => {
+                state.importing = true;
+                state.imported = 0;
+                let saves = entries.into_iter().fold(Task::none(), |chain, (name, code)| chain.chain(api::save_template(name, code).map(|r| Msg::ImportSaved(r.is_ok()))));
+                return saves.chain(Task::done(Msg::ImportDone));
+            }
+        },
+        Msg::ImportSaved(ok) => state.imported += ok as usize,
+        Msg::ImportDone => {
+            state.importing = false;
+            cx.toast(t("gems.star_chart.imported_count_templates").replace("{count}", &state.imported.to_string()));
+            return state.refresh_templates();
+        }
     }
     Task::none()
 }
@@ -616,7 +660,14 @@ fn summary_panel(state: &State) -> El<'_, Msg> {
         tpl = tpl.push(icon_button(Icon::Trash, t("gems.star_chart.delete_template"), Some(Msg::Delete)));
     }
 
-    let mut col = column![heading(t("gems.star_chart.current_build")), meta, code_row, search, filter, tpl, divider()].spacing(CONTROL_GAP);
+    let io = row![
+        tip(button(Kind::Secondary, Some(Icon::Download), t("common.export"), Some(Msg::Export)), t("gems.star_chart.export_all_templates_to_a_file")),
+        tip(button(Kind::Secondary, Some(Icon::Import), t("gems.star_chart.import"), (!state.importing).then_some(Msg::Import)), t("gems.star_chart.import_templates_from_a_file")),
+    ]
+    .spacing(S2)
+    .wrap();
+
+    let mut col = column![heading(t("gems.star_chart.current_build")), meta, code_row, search, filter, tpl, io, divider()].spacing(CONTROL_GAP);
     if !any {
         col = col.push(muted(t("gems.star_chart.select_nodes_to_calculate_stats")));
     } else if let Some(c) = &state.chart {

@@ -99,6 +99,7 @@ pub struct State {
     hp_page: usize,
     hp_calculating: bool,
     hp_seq: u64,
+    exported: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -129,6 +130,8 @@ pub enum Msg {
     CopyStats(usize),
     Export,
     Exported(Result<api::Saved, String>),
+    ShowExport,
+    Shown(Result<(), String>),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -437,7 +440,7 @@ pub fn update(state: &mut State, msg: Msg, cx: &mut Cx) -> Task<Msg> {
                     MenuItem::new(t("native.gems.copy_build_layout"), wrap(Msg::Copy(fmt_layout(&b.layout), "gems.gem_builds.copied_build_layout_to_clipboard"))).icon(Icon::Copy),
                     MenuItem::new(t("native.gems.copy_coefficient"), wrap(Msg::Copy(fmt::js(b.coefficient), "gems.gem_builds.copied_coefficient_to_clipboard"))).icon(Icon::Copy),
                     MenuItem::new(t("native.gems.copy_all_stats"), wrap(Msg::CopyStats(i))).icon(Icon::List),
-                    MenuItem::new(t("native.gems.export_all_to_csv"), wrap(Msg::Export)).icon(Icon::FolderOpen),
+                    MenuItem::new(t("native.gems.export_all_to_csv"), wrap(Msg::Export)).icon(Icon::Download),
                 ]);
             }
             return Task::none();
@@ -468,10 +471,20 @@ pub fn update(state: &mut State, msg: Msg, cx: &mut Cx) -> Task<Msg> {
         }
         Msg::Exported(r) => {
             match r {
-                Ok(api::Saved::To(path)) => cx.toast(t("gems.gem_builds.builds_exported_saved_to_path").replace("{path}", &path)),
+                Ok(api::Saved::To(path)) => {
+                    cx.toast(t("gems.gem_builds.builds_exported_saved_to_path").replace("{path}", &path));
+                    state.exported = Some(path);
+                }
                 Ok(api::Saved::Canceled) => {}
                 Ok(api::Saved::Failed { error }) => cx.toast_problem(if error.is_empty() { t("gems.gem_builds.export_csv_failed") } else { error }),
                 Err(e) => cx.toast_problem(e),
+            }
+            return Task::none();
+        }
+        Msg::ShowExport => return state.exported.clone().map_or_else(Task::none, |p| api::show_in_folder(p).map(Msg::Shown)),
+        Msg::Shown(r) => {
+            if let Err(e) = r {
+                cx.toast_problem(e);
             }
             return Task::none();
         }
@@ -855,7 +868,11 @@ fn results_panel(state: &State) -> El<'_, Msg> {
         }
     }
     let max = pages(state.builds.len(), PER_PAGE);
-    let footer = row![button(Kind::Secondary, Some(Icon::FolderOpen), t("common.export"), Some(Msg::Export)), Space::new().width(Length::Fill), pager(state.page, max, Msg::Page)].align_y(Alignment::Center);
+    let mut footer = row![tip(button(Kind::Secondary, Some(Icon::Download), t("common.export"), Some(Msg::Export)), t("gems.gem_builds.export_to_csv"))].spacing(S2).align_y(Alignment::Center);
+    if state.exported.is_some() {
+        footer = footer.push(button(Kind::Ghost, Some(Icon::FolderOpen), t("common.open_folder"), Some(Msg::ShowExport)));
+    }
+    let footer = footer.push(Space::new().width(Length::Fill)).push(pager(state.page, max, Msg::Page));
     col = col.push(column![table, footer].spacing(S3));
     let mut out = column![card(col)].spacing(SURFACE_GAP);
     if state.health_applies() && !state.builds.is_empty() {

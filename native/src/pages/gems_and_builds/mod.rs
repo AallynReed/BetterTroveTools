@@ -8,6 +8,7 @@ mod evaluator;
 mod fmt;
 mod simulator;
 mod star;
+mod templates;
 #[cfg(test)]
 mod tests;
 mod ui;
