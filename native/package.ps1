@@ -1,27 +1,41 @@
 param(
     [Parameter(Mandatory)] [string] $Exe,
-    [Parameter(Mandatory)] [string] $Out
+    [string] $Out,
+    [string] $Stage
 )
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent $PSScriptRoot
-$Out = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Out)
-$stage = "$Out.stage"
-$name = 'BetterTroveTools-native'
-$app = Join-Path $stage $name
-New-Item -ItemType Directory -Force -Path (Join-Path $app 'web/assets') | Out-Null
+$resolve = { param($p) $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($p) }
+if (-not $Out -and -not $Stage) { throw 'Give -Out for an archive or -Stage for a bare folder.' }
 
-Copy-Item -Path $Exe -Destination $app
-Copy-Item -Path (Join-Path $repo 'metadata.json'), (Join-Path $repo 'LICENSE') -Destination $app
-Copy-Item -Path (Join-Path $repo 'data') -Destination $app -Recurse
-foreach ($dir in 'data', 'locale', 'images') {
-    Copy-Item -Path (Join-Path $repo "web/assets/$dir") -Destination (Join-Path $app 'web/assets') -Recurse
+function Copy-App([string] $app) {
+    if (Test-Path $app) { Remove-Item -Recurse -Force $app }
+    New-Item -ItemType Directory -Force -Path (Join-Path $app 'web/assets') | Out-Null
+    Copy-Item -Path $Exe -Destination $app
+    Copy-Item -Path (Join-Path $repo 'metadata.json'), (Join-Path $repo 'LICENSE') -Destination $app
+    Copy-Item -Path (Join-Path $repo 'data') -Destination $app -Recurse
+    foreach ($dir in 'data', 'locale', 'images', 'gems') {
+        Copy-Item -Path (Join-Path $repo "web/assets/$dir") -Destination (Join-Path $app 'web/assets') -Recurse
+    }
 }
+
+if ($Stage) {
+    Copy-App (& $resolve $Stage)
+    return
+}
+
+$Out = & $resolve $Out
+$stageDir = "$Out.stage"
+$name = 'BetterTroveTools-native'
+$app = Join-Path $stageDir $name
+Copy-App $app
+New-Item -ItemType File -Path (Join-Path $app '.portable') | Out-Null
 
 if (Test-Path $Out) { Remove-Item $Out }
 if ($Out -like '*.tar.gz') {
-    tar -czf $Out -C $stage $name
+    tar -czf $Out -C $stageDir $name
     if ($LASTEXITCODE -ne 0) { throw "tar failed with $LASTEXITCODE" }
 } else {
     Compress-Archive -Path $app -DestinationPath $Out
 }
-Remove-Item -Recurse -Force $stage
+Remove-Item -Recurse -Force $stageDir

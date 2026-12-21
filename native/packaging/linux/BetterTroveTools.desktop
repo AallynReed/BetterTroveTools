@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Better Trove Tools
+Comment=Utilities for players and modders of Trove
+Exec=BetterTroveTools %u
+Icon=BetterTroveTools
+Terminal=false
+Categories=Utility;
+MimeType=x-scheme-handler/btt;
+StartupWMClass=BetterTroveTools

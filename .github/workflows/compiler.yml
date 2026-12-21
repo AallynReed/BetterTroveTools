@@ -21,23 +21,18 @@ permissions:
 env:
   # Release runs take the tag from the event; manual runs from the input.
   RELEASE_TAG: ${{ github.event_name == 'release' && github.event.release.tag_name || inputs.tag }}
+  # The WiX 3.14.1 binaries Tauri used, with the hash Tauri pins for them.
+  WIX_URL: https://github.com/wixtoolset/wix3/releases/download/wix3141rtm/wix314-binaries.zip
+  WIX_SHA256: 6ac824e1642d6f7277d0ed7ea09411a508f6116ba6fae0aa5f2c7daa2ff43d31
+  APPIMAGETOOL_URL: https://github.com/AppImage/appimagetool/releases/download/1.9.0/appimagetool-x86_64.AppImage
+  APPIMAGETOOL_SHA256: 46fdd785094c7f6e545b61afcfb0f3d98d8eab243f644b4b17698c01d06083d1
 
 jobs:
-  build:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: windows-latest
-            exe: btt-native.exe
-            asset: native-windows.zip
-          - os: ubuntu-22.04
-            exe: btt-native
-            asset: native-linux.tar.gz
-    name: ${{ matrix.asset }}
-    runs-on: ${{ matrix.os }}
+  windows:
+    name: Windows MSI and zip
+    runs-on: windows-latest
     permissions:
-      contents: write  # uploads the archive as a release asset
+      contents: write  # uploads the bundles as release assets
 
     steps:
       - uses: actions/checkout@v7
@@ -51,14 +46,70 @@ jobs:
       - name: Build the app
         run: cargo build --release -p btt-native
 
-      - name: Pack the app with its resources
+      - name: Fetch WiX
         shell: pwsh
-        run: ./native/package.ps1 -Exe target/release/${{ matrix.exe }} -Out "BetterTroveTools-$env:RELEASE_TAG-${{ matrix.asset }}"
+        run: |
+          $zip = Join-Path $env:RUNNER_TEMP 'wix.zip'
+          Invoke-WebRequest -Uri $env:WIX_URL -OutFile $zip
+          if ((Get-FileHash -Algorithm SHA256 $zip).Hash -ne $env:WIX_SHA256) { throw 'WiX download hash mismatch' }
+          Expand-Archive -Path $zip -DestinationPath (Join-Path $env:RUNNER_TEMP 'wix')
 
-      - name: Upload the archive to the release
-        # The tag goes in through the environment, never through ${{ }} expansion
-        # into the script body.
+      # The tag goes in through the environment, never through ${{ }} expansion
+      # into the script body.
+      - name: Build the MSI and zip
+        shell: pwsh
+        run: |
+          ./native/packaging/windows/build-msi.ps1 -Exe target/release/BetterTroveTools.exe -Wix (Join-Path $env:RUNNER_TEMP 'wix') -Out "BetterTroveTools-$env:RELEASE_TAG-win64.msi"
+          ./native/package.ps1 -Exe target/release/BetterTroveTools.exe -Out "BetterTroveTools-$env:RELEASE_TAG-native-windows.zip"
+
+      - name: Upload the bundles to the release
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.COMPILER || github.token }}
-        run: gh release upload "$env:RELEASE_TAG" "BetterTroveTools-$env:RELEASE_TAG-${{ matrix.asset }}" --clobber
+        run: gh release upload "$env:RELEASE_TAG" "BetterTroveTools-$env:RELEASE_TAG-win64.msi" "BetterTroveTools-$env:RELEASE_TAG-native-windows.zip" --clobber
+
+  linux:
+    name: Linux AppImage, deb and tar.gz
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write  # uploads the bundles as release assets
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.RELEASE_TAG }}
+
+      - name: Install bundling tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y zsync desktop-file-utils
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Build the app
+        run: cargo build --release -p btt-native
+
+      - name: Show the libraries the binary links
+        run: readelf -d target/release/BetterTroveTools | grep NEEDED
+
+      - name: Fetch appimagetool
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/appimagetool" "$APPIMAGETOOL_URL"
+          echo "$APPIMAGETOOL_SHA256  $RUNNER_TEMP/appimagetool" | sha256sum -c -
+          chmod +x "$RUNNER_TEMP/appimagetool"
+
+      - name: Build the AppImage, deb and tar.gz
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: 1  # no FUSE on the runner
+        run: |
+          bash native/packaging/linux/build-linux.sh target/release/BetterTroveTools "$RELEASE_TAG" . "$RUNNER_TEMP/appimagetool"
+          pwsh ./native/package.ps1 -Exe target/release/BetterTroveTools -Out "BetterTroveTools-$RELEASE_TAG-native-linux.tar.gz"
+
+      - name: Upload the bundles to the release
+        env:
+          GH_TOKEN: ${{ secrets.COMPILER || github.token }}
+        run: |
+          appimage="BetterTroveTools-$RELEASE_TAG-x86_64.AppImage"
+          gh release upload "$RELEASE_TAG" "$appimage" "$appimage.zsync" "BetterTroveTools-$RELEASE_TAG-linux-amd64.deb" "BetterTroveTools-$RELEASE_TAG-native-linux.tar.gz" --clobber

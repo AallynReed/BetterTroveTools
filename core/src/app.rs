@@ -273,7 +273,7 @@ const UPDATE_ARTIFACT_SUFFIXES: [&str; 4] = ["msi", "log", "vbs", "deb"];
 
 /// How this install updates itself: "msi", "appimage", "deb", or "manual" (open the release page).
 fn update_mode() -> &'static str {
-    if ctx().dev_mode {
+    if ctx().dev_mode || ctx().resource(".portable").is_file() {
         "manual"
     } else if cfg!(windows) {
         "msi"

@@ -1,6 +1,6 @@
 name: Desktop build check
-# Tests btt-core and the native app and builds it on every push and PR, without touching
-# any release. The packed app is kept as a workflow artifact.
+# Tests btt-core and the native app and bundles it on every push and PR, without touching
+# any release. The bundles are kept as workflow artifacts.
 on:
   push:
     branches: [main]
@@ -10,19 +10,16 @@ on:
 permissions:
   contents: read
 
+env:
+  BUNDLE_TAG: check
+  WIX_URL: https://github.com/wixtoolset/wix3/releases/download/wix3141rtm/wix314-binaries.zip
+  WIX_SHA256: 6ac824e1642d6f7277d0ed7ea09411a508f6116ba6fae0aa5f2c7daa2ff43d31
+  APPIMAGETOOL_URL: https://github.com/AppImage/appimagetool/releases/download/1.9.0/appimagetool-x86_64.AppImage
+  APPIMAGETOOL_SHA256: 46fdd785094c7f6e545b61afcfb0f3d98d8eab243f644b4b17698c01d06083d1
+
 jobs:
-  build:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: windows-latest
-            exe: btt-native.exe
-            asset: native-windows.zip
-          - os: ubuntu-22.04
-            exe: btt-native
-            asset: native-linux.tar.gz
-    runs-on: ${{ matrix.os }}
+  windows:
+    runs-on: windows-latest
 
     steps:
       - uses: actions/checkout@v7
@@ -40,12 +37,74 @@ jobs:
       - name: Build the native app
         run: cargo build --release -p btt-native
 
-      - name: Pack the app with its resources
+      - name: Fetch WiX
         shell: pwsh
-        run: ./native/package.ps1 -Exe target/release/${{ matrix.exe }} -Out "BetterTroveTools-${{ matrix.asset }}"
+        run: |
+          $zip = Join-Path $env:RUNNER_TEMP 'wix.zip'
+          Invoke-WebRequest -Uri $env:WIX_URL -OutFile $zip
+          if ((Get-FileHash -Algorithm SHA256 $zip).Hash -ne $env:WIX_SHA256) { throw 'WiX download hash mismatch' }
+          Expand-Archive -Path $zip -DestinationPath (Join-Path $env:RUNNER_TEMP 'wix')
+
+      - name: Bundle
+        shell: pwsh
+        run: |
+          ./native/packaging/windows/build-msi.ps1 -Exe target/release/BetterTroveTools.exe -Wix (Join-Path $env:RUNNER_TEMP 'wix') -Out "BetterTroveTools-$env:BUNDLE_TAG-win64.msi"
+          ./native/package.ps1 -Exe target/release/BetterTroveTools.exe -Out "BetterTroveTools-$env:BUNDLE_TAG-native-windows.zip"
 
       - uses: actions/upload-artifact@v7
         with:
-          name: native-${{ runner.os }}
-          path: BetterTroveTools-${{ matrix.asset }}
+          name: bundles-Windows
+          path: |
+            BetterTroveTools-*.msi
+            BetterTroveTools-*.zip
+          if-no-files-found: error
+
+  linux:
+    runs-on: ubuntu-22.04
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install bundling tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y zsync desktop-file-utils
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Test btt-core
+        run: cargo test -p btt-core
+
+      - name: Test the native app
+        run: cargo test -p btt-native
+
+      - name: Build the native app
+        run: cargo build --release -p btt-native
+
+      - name: Show the libraries the binary links
+        run: readelf -d target/release/BetterTroveTools | grep NEEDED
+
+      - name: Fetch appimagetool
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/appimagetool" "$APPIMAGETOOL_URL"
+          echo "$APPIMAGETOOL_SHA256  $RUNNER_TEMP/appimagetool" | sha256sum -c -
+          chmod +x "$RUNNER_TEMP/appimagetool"
+
+      - name: Bundle
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: 1  # no FUSE on the runner
+        run: |
+          bash native/packaging/linux/build-linux.sh target/release/BetterTroveTools "$BUNDLE_TAG" . "$RUNNER_TEMP/appimagetool"
+          pwsh ./native/package.ps1 -Exe target/release/BetterTroveTools -Out "BetterTroveTools-$BUNDLE_TAG-native-linux.tar.gz"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: bundles-Linux
+          path: |
+            BetterTroveTools-*.AppImage
+            BetterTroveTools-*.AppImage.zsync
+            BetterTroveTools-*.deb
+            BetterTroveTools-*.tar.gz
           if-no-files-found: error

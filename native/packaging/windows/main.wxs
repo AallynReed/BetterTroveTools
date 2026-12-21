@@ -1,0 +1,102 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Mirrors the MSI Tauri built for this app (same UpgradeCode, folders, keys and shortcuts) so it upgrades those installs in place. -->
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+    <Product Id="*" Name="Better Trove Tools" Manufacturer="aallyn" Language="1033" Codepage="1252" Version="$(var.Version)" UpgradeCode="{D60960B6-3EEA-423F-BF8B-BFB3158531F5}">
+        <Package InstallerVersion="450" Compressed="yes" InstallScope="perMachine" Platform="x64" Languages="1033" Description="Better Trove Tools" Comments="Installs Better Trove Tools." />
+
+        <MajorUpgrade AllowDowngrades="yes" Schedule="afterInstallInitialize" />
+        <Media Id="1" Cabinet="app.cab" EmbedCab="yes" CompressionLevel="high" />
+
+        <Icon Id="ProductIcon" SourceFile="$(var.Icon)" />
+        <Property Id="ARPPRODUCTICON" Value="ProductIcon" />
+        <Property Id="ARPNOREPAIR" Value="yes" Secure="yes" />
+        <Property Id="REINSTALLMODE" Value="amus" />
+        <Property Id="AUTOLAUNCHAPP" Secure="yes" />
+        <Property Id="LAUNCHAPPARGS" Secure="yes" />
+        <Property Id="WIXUI_INSTALLDIR" Value="INSTALLDIR" />
+        <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOX" Value="1" />
+        <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOXTEXT" Value="Launch Better Trove Tools" />
+        <Property Id="INSTALLDIR">
+            <RegistrySearch Id="PrevInstallDirNoName" Root="HKCU" Key="Software\aallyn\Better Trove Tools" Type="raw" Win64="yes" />
+            <RegistrySearch Id="PrevInstallDirWithName" Root="HKCU" Key="Software\aallyn\Better Trove Tools" Name="InstallDir" Type="raw" Win64="yes" />
+        </Property>
+
+        <CustomAction Id="SetARPINSTALLLOCATION" Property="ARPINSTALLLOCATION" Value="[INSTALLDIR]" />
+        <CustomAction Id="SetARPNOMODIFY" Property="ARPNOMODIFY" Value="1" />
+        <CustomAction Id="LaunchApplication" FileKey="Path" ExeCommand="[LAUNCHAPPARGS]" Return="asyncNoWait" Impersonate="yes" />
+
+        <InstallExecuteSequence>
+            <Custom Action="SetARPINSTALLLOCATION" After="CostFinalize" />
+            <Custom Action="SetARPNOMODIFY" After="InstallValidate" />
+            <Custom Action="LaunchApplication" After="InstallFinalize">AUTOLAUNCHAPP AND NOT Installed</Custom>
+            <RemoveShortcuts>Installed AND NOT UPGRADINGPRODUCTCODE</RemoveShortcuts>
+        </InstallExecuteSequence>
+        <InstallUISequence>
+            <Custom Action="SetARPINSTALLLOCATION" After="CostFinalize" />
+        </InstallUISequence>
+
+        <UI>
+            <UIRef Id="WixUI_InstallDir" />
+            <Publish Dialog="WelcomeDlg" Control="Next" Event="NewDialog" Value="InstallDirDlg" Order="2">1</Publish>
+            <Publish Dialog="InstallDirDlg" Control="Back" Event="NewDialog" Value="WelcomeDlg" Order="2">1</Publish>
+            <Publish Dialog="ExitDialog" Control="Finish" Event="DoAction" Value="LaunchApplication">WIXUI_EXITDIALOGOPTIONALCHECKBOX = 1 and NOT Installed</Publish>
+        </UI>
+
+        <Directory Id="TARGETDIR" Name="SourceDir">
+            <Directory Id="DesktopFolder" Name="Desktop">
+                <Component Id="ApplicationShortcutDesktop" Guid="{F8E4CDEF-C173-5B3A-BDA8-61E91ADDAF6B}" Win64="yes">
+                    <Shortcut Id="ApplicationDesktopShortcut" Name="Better Trove Tools" Description="Runs Better Trove Tools" Target="[!Path]" WorkingDirectory="INSTALLDIR" />
+                    <RemoveFolder Id="DesktopFolder" On="uninstall" />
+                    <RegistryValue Root="HKCU" Key="Software\aallyn\Better Trove Tools" Name="Desktop Shortcut" Type="integer" Value="1" KeyPath="yes" />
+                </Component>
+            </Directory>
+            <Directory Id="ProgramFiles64Folder">
+                <Directory Id="INSTALLDIR" Name="Better Trove Tools">
+                    <Component Id="Path" Guid="{055E7C41-B925-5088-BD51-BE92972D8C74}" Win64="yes">
+                        <File Id="Path" Name="BetterTroveTools.exe" Source="$(var.Exe)" KeyPath="yes" Checksum="yes" />
+                    </Component>
+                    <Component Id="RegistryEntries" Guid="{8DADC3B6-B851-526C-A56C-2D6FC0E0761C}" Win64="yes">
+                        <RegistryValue Root="HKCU" Key="Software\aallyn\Better Trove Tools" Name="InstallDir" Type="string" Value="[INSTALLDIR]" KeyPath="yes" />
+                        <RegistryValue Root="HKLM" Key="Software\Classes\btt" Name="URL Protocol" Type="string" Value="" />
+                        <RegistryValue Root="HKLM" Key="Software\Classes\btt" Type="string" Value="URL: protocol" />
+                        <RegistryValue Root="HKLM" Key="Software\Classes\btt\DefaultIcon" Type="string" Value="&quot;[!Path]&quot;,0" />
+                        <RegistryValue Root="HKLM" Key="Software\Classes\btt\shell\open\command" Type="string" Value="&quot;[!Path]&quot; &quot;%1&quot;" />
+                    </Component>
+                    <Component Id="CMP_UninstallShortcut" Guid="{D06F17D4-019E-5323-ADEF-51AE4DED09F8}" Win64="yes">
+                        <Shortcut Id="UninstallShortcut" Name="Uninstall Better Trove Tools" Description="Uninstalls Better Trove Tools" Target="[System64Folder]msiexec.exe" Arguments="/x [ProductCode]" />
+                        <RemoveFolder Id="INSTALLDIR" On="uninstall" />
+                        <RegistryValue Root="HKCU" Key="Software\aallyn\Better Trove Tools" Name="Uninstaller Shortcut" Type="integer" Value="1" KeyPath="yes" />
+                    </Component>
+                    <Component Id="TauriCleanup" Guid="{4E1B7E43-58C1-4F5D-9E59-2B0E3C8C9A61}" Win64="yes">
+                        <RemoveFile Id="WebView2Bootstrapper" Property="TempFolder" Name="MicrosoftEdgeWebview2Setup.exe" On="install" />
+                        <RemoveRegistryKey Root="HKCU" Key="Software\Classes\btt" Action="removeOnInstall" />
+                        <RegistryValue Root="HKCU" Key="Software\aallyn\Better Trove Tools" Name="Tauri Cleanup" Type="integer" Value="1" KeyPath="yes" />
+                    </Component>
+                </Directory>
+            </Directory>
+            <Directory Id="ProgramMenuFolder">
+                <Directory Id="ApplicationProgramsFolder" Name="Better Trove Tools">
+                    <Component Id="ApplicationShortcut" Guid="{BAC65F66-7D7D-58EC-B8BE-43B6A2426E1E}" Win64="yes">
+                        <Shortcut Id="ApplicationStartMenuShortcut" Name="Better Trove Tools" Description="Runs Better Trove Tools" Target="[!Path]" Icon="ProductIcon" WorkingDirectory="INSTALLDIR">
+                            <ShortcutProperty Key="System.AppUserModel.ID" Value="net.aallyn.bettertrovetools" />
+                        </Shortcut>
+                        <RemoveFolder Id="ApplicationProgramsFolder" On="uninstall" />
+                        <RegistryValue Root="HKCU" Key="Software\aallyn\Better Trove Tools" Name="Start Menu Shortcut" Type="integer" Value="1" KeyPath="yes" />
+                    </Component>
+                </Directory>
+            </Directory>
+        </Directory>
+
+        <Feature Id="MainProgram" Title="Application" Description="Installs Better Trove Tools." Level="1" Absent="disallow" AllowAdvertise="no" Display="expand" ConfigurableDirectory="INSTALLDIR">
+            <ComponentRef Id="Path" />
+            <ComponentRef Id="RegistryEntries" />
+            <ComponentRef Id="TauriCleanup" />
+            <ComponentGroupRef Id="Resources" />
+            <Feature Id="ShortcutsFeature" Title="Shortcuts" Level="1">
+                <ComponentRef Id="ApplicationShortcutDesktop" />
+                <ComponentRef Id="CMP_UninstallShortcut" />
+                <ComponentRef Id="ApplicationShortcut" />
+            </Feature>
+        </Feature>
+    </Product>
+</Wix>

@@ -1,0 +1,12 @@
+Package: better-trove-tools
+Version: @VERSION@
+Architecture: amd64
+Maintainer: Aallyn Reed
+Installed-Size: @SIZE@
+Depends: libc6 (>= 2.35), libgcc-s1, libxkbcommon0, libxkbcommon-x11-0, libwayland-client0, libwayland-cursor0, libwayland-egl1, libx11-6, libx11-xcb1, libxcb1, libxcursor1, libxi6, libxrandr2, libdbus-1-3
+Recommends: libvulkan1, libegl1, xdg-desktop-portal, zenity, libnotify-bin
+Section: games
+Priority: optional
+Homepage: https://github.com/AallynReed/BetterTroveTools
+Description: Better Trove Tools
+ Offline-capable suite of utilities for players and modders of the game Trove.

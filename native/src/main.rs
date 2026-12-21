@@ -38,7 +38,43 @@ fn resource_dir() -> (PathBuf, bool) {
     (exe_dir, std::env::var("BTT_DEV").as_deref() == Ok("1"))
 }
 
+/// Matches the Start Menu shortcut the installer makes, so pinned and running icons group.
+#[cfg(windows)]
+fn set_app_user_model_id() {
+    let id: Vec<u16> = "net.aallyn.bettertrovetools".encode_utf16().chain(Some(0)).collect();
+    unsafe { windows_sys::Win32::UI::Shell::SetCurrentProcessExplicitAppUserModelID(id.as_ptr()) };
+}
+
+/// An AppImage has no installed desktop file, so point btt:// links at it the way the Tauri
+/// build did (same file name, so it replaces that one).
+#[cfg(target_os = "linux")]
+fn register_appimage_links() {
+    let Some(appimage) = std::env::var_os("APPIMAGE").filter(|v| !v.is_empty()) else { return };
+    let data = std::env::var_os("XDG_DATA_HOME").filter(|v| !v.is_empty()).map(PathBuf::from).or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")));
+    let Some(dir) = data.map(|d| d.join("applications")) else { return };
+    let file = dir.join("BetterTroveTools-handler.desktop");
+    let text = format!(
+        "[Desktop Entry]\nType=Application\nName=Better Trove Tools\nExec=\"{}\" %u\nTerminal=false\nMimeType=x-scheme-handler/btt\nNoDisplay=true\n",
+        appimage.to_string_lossy()
+    );
+    if std::fs::read_to_string(&file).ok().as_deref() == Some(text.as_str()) {
+        return;
+    }
+    std::thread::spawn(move || {
+        if std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(&file, text)).is_err() {
+            return;
+        }
+        let quiet = |cmd: &mut std::process::Command| {
+            let _ = cmd.stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status();
+        };
+        quiet(std::process::Command::new("update-desktop-database").arg(&dir));
+        quiet(std::process::Command::new("xdg-mime").args(["default", "BetterTroveTools-handler.desktop", "x-scheme-handler/btt"]));
+    });
+}
+
 fn main() {
+    #[cfg(windows)]
+    set_app_user_model_id();
     let scratch = scratch_profile();
     let restarted = std::env::args().any(|a| a == gpu::RESTARTED);
     if instance::hand_off(restarted) {
@@ -52,6 +88,8 @@ fn main() {
     gpu::start(settings.hardware_acceleration());
 
     let (resources, dev_mode) = resource_dir();
+    #[cfg(target_os = "linux")]
+    register_appimage_links();
     let startup_url = std::env::args().find(|a| a.starts_with("btt://"));
     btt_core::init(Box::new(host::NativeHost), resources, dev_mode, startup_url);
     instance::listen();

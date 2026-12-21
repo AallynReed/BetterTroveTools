@@ -7,11 +7,12 @@ license.workspace = true
 authors.workspace = true
 
 [[bin]]
-name = "btt-native"
+name = "BetterTroveTools"
 path = "src/main.rs"
 
 [build-dependencies]
 winresource = { version = "0.1", default-features = false }
+serde_json.workspace = true
 
 [dependencies]
 btt-core = { path = "../core" }
