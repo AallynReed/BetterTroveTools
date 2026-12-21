@@ -16,11 +16,6 @@ pub fn commands() -> Vec<Cmd> {
             Ok(Resp::ok(json!({ "available": available })).with("available", available).into())
         }),
         Cmd::std("notify_desktop", notify_desktop),
-        Cmd::std("reset_desktop_notification", |a| {
-            let key = a.opt_str(0).filter(|k| !k.is_empty());
-            reset(key.as_deref());
-            Ok(Resp::ok(json!({ "reset": key.unwrap_or_else(|| "all".into()) })).into())
-        }),
     ]
 }
 
@@ -76,19 +71,6 @@ pub fn notify_once(key: &str, title: &str, message: &str) -> bool {
         save(shown);
     }
     delivered
-}
-
-/// Forgets one key, or all of them.
-pub fn reset(key: Option<&str>) {
-    let mut guard = SHOWN.lock();
-    let shown = load(&mut guard);
-    match key {
-        None => shown.clear(),
-        Some(k) => {
-            shown.remove(k);
-        }
-    }
-    save(shown);
 }
 
 /// Reminders turned on/off: keep the tray icon present while they are on.

@@ -437,11 +437,6 @@ pub(super) fn delete_trovesaurus_installed_mod(a: &Args) -> Result<Value> {
     }))
 }
 
-pub(super) fn open_url_in_browser(a: &Args) -> Result<Value> {
-    let _ = open::that(a.str(0));
-    Ok(Value::Null)
-}
-
 pub(super) fn clear_trovesaurus_cache(_: &Args) -> Result<Value> {
     Ok(super::guard("CACHE_CLEAR_FAILED", || {
         let dir = crate::paths::get_cache_root();

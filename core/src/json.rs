@@ -28,11 +28,6 @@ pub fn dumps_indent(value: &Value, indent: usize) -> String {
     dumps_with(value, DumpOpts { indent: Some(indent), ..Default::default() })
 }
 
-/// `json.dumps(value, indent=n, ensure_ascii=False)`.
-pub fn dumps_indent_utf8(value: &Value, indent: usize) -> String {
-    dumps_with(value, DumpOpts { indent: Some(indent), ensure_ascii: false, ..Default::default() })
-}
-
 pub fn dumps_with(value: &Value, opts: DumpOpts) -> String {
     let mut out = String::new();
     write_value(&mut out, value, &opts, 0);

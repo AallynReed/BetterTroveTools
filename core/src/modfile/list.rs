@@ -96,39 +96,9 @@ impl TroveModList {
         Ok(list)
     }
 
-    /// `refresh()`: a full (not header-only) re-read with fresh conflicts.
-    pub fn refresh(&mut self) -> Result<()> {
-        self.populate(ListOptions { force: true, ..Default::default() })
-    }
-
-    pub fn name(&self) -> String {
-        self.trove_path.name()
-    }
-
-    pub fn count(&self) -> usize {
-        self.mods.len()
-    }
-
-    pub fn enabled(&self) -> Vec<&TroveMod> {
-        self.mods.iter().filter(|m| m.enabled).collect()
-    }
-
-    pub fn disabled(&self) -> Vec<&TroveMod> {
-        self.mods.iter().filter(|m| !m.enabled).collect()
-    }
-
-    pub fn mods_with_conflicts(&self) -> Vec<&TroveMod> {
-        self.mods.iter().filter(|m| m.has_conflicts()).collect()
-    }
-
     /// The mods `self.mods[i]` conflicts with (`mod.conflicts`), duplicates included.
     pub fn conflicts_of(&self, i: usize) -> Vec<&TroveMod> {
         self.mods[i].conflicts().into_iter().map(|j| &self.mods[j]).collect()
-    }
-
-    /// `all_hashes`: every non-Workshop mod's hash.
-    pub fn all_hashes(&mut self) -> Result<Vec<String>> {
-        self.mods.iter_mut().filter(|m| !m.is_workshop).map(|m| m.hash()).collect()
     }
 
     /// One unreadable file is recorded in `unreadable` and skipped, so it can't hide the

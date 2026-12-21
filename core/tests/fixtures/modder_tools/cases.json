@@ -238,111 +238,6 @@
    }
   },
   {
-   "name": "auto_structure_workspace",
-   "args": [
-    "{ROOT}/workspace",
-    "{ROOT}/game"
-   ],
-   "response": {
-    "success": true,
-    "code": "OK",
-    "data": {
-     "count": 5
-    },
-    "error": null,
-    "meta": {},
-    "count": 5
-   }
-  },
-  {
-   "name": "auto_structure_workspace",
-   "args": [
-    "{ROOT}/workspace",
-    "{ROOT}/nope"
-   ],
-   "response": {
-    "success": false,
-    "code": "ERROR",
-    "data": {},
-    "error": "Invalid game path or workspace directory.",
-    "meta": {}
-   }
-  },
-  {
-   "name": "detect_override_files",
-   "args": [
-    "{ROOT}/workspace"
-   ],
-   "response": {
-    "success": true,
-    "code": "OK",
-    "data": {
-     "files": [
-      {
-       "path": "{ROOT}\\workspace\\ui\\override\\hud.swf",
-       "internal_path": "ui/hud.swf"
-      },
-      {
-       "path": "{ROOT}\\workspace\\ui\\override\\Upper.SWF",
-       "internal_path": "ui/Upper.SWF"
-      },
-      {
-       "path": "{ROOT}\\workspace\\ui\\menu\\override\\main.swf",
-       "internal_path": "ui/menu/main.swf"
-      },
-      {
-       "path": "{ROOT}\\workspace\\textures\\zz\\override\\c.png",
-       "internal_path": "textures/zz/c.png"
-      },
-      {
-       "path": "{ROOT}\\workspace\\textures\\override\\a.png",
-       "internal_path": "textures/a.png"
-      },
-      {
-       "path": "{ROOT}\\workspace\\textures\\override\\d.png",
-       "internal_path": "textures/d.png"
-      },
-      {
-       "path": "{ROOT}\\workspace\\audio\\override\\x.ogg",
-       "internal_path": "audio/x.ogg"
-      }
-     ]
-    },
-    "error": null,
-    "meta": {},
-    "files": [
-     {
-      "path": "{ROOT}\\workspace\\ui\\override\\hud.swf",
-      "internal_path": "ui/hud.swf"
-     },
-     {
-      "path": "{ROOT}\\workspace\\ui\\override\\Upper.SWF",
-      "internal_path": "ui/Upper.SWF"
-     },
-     {
-      "path": "{ROOT}\\workspace\\ui\\menu\\override\\main.swf",
-      "internal_path": "ui/menu/main.swf"
-     },
-     {
-      "path": "{ROOT}\\workspace\\textures\\zz\\override\\c.png",
-      "internal_path": "textures/zz/c.png"
-     },
-     {
-      "path": "{ROOT}\\workspace\\textures\\override\\a.png",
-      "internal_path": "textures/a.png"
-     },
-     {
-      "path": "{ROOT}\\workspace\\textures\\override\\d.png",
-      "internal_path": "textures/d.png"
-     },
-     {
-      "path": "{ROOT}\\workspace\\audio\\override\\x.ogg",
-      "internal_path": "audio/x.ogg"
-     }
-    ]
-   }
-  },
-  {
    "name": "get_missing_files",
    "args": [
     [
@@ -1458,21 +1353,16 @@
   "workspace/models": "dir",
   "workspace/models/unknown.blueprint": "30974fddf6222c78eb5b79ee70f4e81b",
   "workspace/textures": "dir",
+  "workspace/textures/c.png": "98296b00e27289b04f429e4eca8b138b",
   "workspace/textures/override": "dir",
-  "workspace/textures/override/a.png": "16263d1d68e175efd0e8dbbe2cc3eb3b",
   "workspace/textures/override/d.png": "e52e279299e912838f689d4380c81f4a",
   "workspace/textures/stuff": "dir",
-  "workspace/textures/zz": "dir",
-  "workspace/textures/zz/override": "dir",
-  "workspace/textures/zz/override/c.png": "98296b00e27289b04f429e4eca8b138b",
+  "workspace/textures/stuff/a.png": "16263d1d68e175efd0e8dbbe2cc3eb3b",
   "workspace/ui": "dir",
   "workspace/ui/deep": "dir",
-  "workspace/ui/menu": "dir",
-  "workspace/ui/menu/override": "dir",
-  "workspace/ui/menu/override/main.swf": "fad58de7366495db4650cfefac2fcd61",
-  "workspace/ui/override": "dir",
-  "workspace/ui/override/Upper.SWF": "0122b4c2c01ee1c698ecc309d2b8eb5a",
-  "workspace/ui/override/hud.swf": "8eaab8f57cf980e83393fe2b03efe0c2",
-  "workspace/ui/readme.txt": "f3f98c5d41d7c992a6fb63799f700f2b"
+  "workspace/ui/deep/main.swf": "fad58de7366495db4650cfefac2fcd61",
+  "workspace/ui/hud.swf": "8eaab8f57cf980e83393fe2b03efe0c2",
+  "workspace/ui/readme.txt": "f3f98c5d41d7c992a6fb63799f700f2b",
+  "workspace/ui/upper.swf": "0122b4c2c01ee1c698ecc309d2b8eb5a"
  }
 }

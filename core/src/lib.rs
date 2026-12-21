@@ -1,9 +1,7 @@
-//! Better Trove Tools backend.
+//! Better Trove Tools backend for the native app.
 //!
-//! Every function the frontend calls as `eel.<name>(...)()` is a [`Cmd`] registered in
-//! [`commands`]. The Tauri shell forwards those calls to [`call`], and everything the
-//! backend needs from the window (pushing to the page, file dialogs, tray balloons) goes
-//! through the [`Host`] it installs with [`init`].
+//! The app calls each [`Cmd`] by name through [`call`]; everything core needs from the UI
+//! (pushes, file dialogs, notifications) goes through the [`Host`] it installs with [`init`].
 
 pub mod app;
 pub mod args;
@@ -44,18 +42,17 @@ use std::sync::OnceLock;
 use serde_json::Value;
 
 pub use args::Args;
-pub use ctx::{ctx, init, Ctx, Dialog, FileFilter, Host};
+pub use ctx::{ctx, init, Dialog, Host};
 pub use response::Resp;
 
 /// Mirrors `KIWI_API_BASE` in backend/home.py.
 pub const KIWI_API_BASE: &str = "https://api.aallyn.net/v1";
 
-/// Mirrors backend/feature_flags.py and `window.BTT_ENABLE_MODS_HUB`.
 pub const MODS_HUB_ENABLED: bool = true;
 
 pub type Handler = fn(&Args) -> anyhow::Result<Value>;
 
-/// One eel endpoint. `standardize` applies backend/response.py's `@standardize_response`.
+/// One named command. `standardize` wraps its result in the [`Resp`] envelope.
 pub struct Cmd {
     pub name: &'static str,
     pub handler: Handler,
@@ -63,12 +60,12 @@ pub struct Cmd {
 }
 
 impl Cmd {
-    /// A plain `@eel.expose` function: errors reject the page's promise.
+    /// Errors come back as `Err`.
     pub const fn raw(name: &'static str, handler: Handler) -> Self {
         Cmd { name, handler, standardize: false }
     }
 
-    /// `@eel.expose` + `@standardize_response`: errors come back as a failed envelope.
+    /// Errors come back as a failed envelope.
     pub const fn std(name: &'static str, handler: Handler) -> Self {
         Cmd { name, handler, standardize: true }
     }
@@ -123,18 +120,11 @@ fn registry() -> &'static HashMap<&'static str, Cmd> {
         let mut map = HashMap::new();
         for cmd in commands() {
             if map.insert(cmd.name, cmd).is_some() {
-                panic!("duplicate eel endpoint registered");
+                panic!("duplicate command registered");
             }
         }
         map
     })
-}
-
-/// Names of every endpoint, for the page's `eel` object.
-pub fn command_names() -> Vec<&'static str> {
-    let mut names: Vec<_> = registry().keys().copied().collect();
-    names.sort_unstable();
-    names
 }
 
 /// Runs one endpoint. `None` when no endpoint has that name.

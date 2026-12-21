@@ -1,4 +1,4 @@
-//! Process-wide backend state and the [`Host`] the shell provides.
+//! Process-wide backend state and the [`Host`] the native app provides.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -55,12 +55,11 @@ impl Dialog {
 
 /// Everything the backend needs from the window it runs behind.
 pub trait Host: Send + Sync + 'static {
-    /// Calls a page function registered with `eel.expose(fn, name)`. Fire and forget.
-    /// When `keep` is set, the page remembers the return value under that id, and any
-    /// later argument of the form `{"$rid": id}` is replaced by it.
+    /// Pushes `name(args)` to the UI. Fire and forget. When `keep` is set, the UI
+    /// remembers the call under that id, and any later `{"$rid": id}` argument refers to it.
     fn call_js(&self, name: &str, args: Vec<Value>, keep: Option<&str>);
 
-    /// True once the page has loaded and can receive [`Host::call_js`].
+    /// True once the UI can receive [`Host::call_js`].
     fn page_ready(&self) -> bool;
 
     fn pick_folder(&self, dialog: Dialog) -> Option<PathBuf>;
@@ -123,7 +122,7 @@ impl Ctx {
         self.host.as_ref()
     }
 
-    /// `eel.<name>(*args)()` from Python.
+    /// [`Host::call_js`] without a kept id.
     pub fn js(&self, name: &str, args: Vec<Value>) {
         self.host.call_js(name, args, None);
     }
@@ -137,15 +136,14 @@ impl Ctx {
         self.resource_dir.join("web").join(rel)
     }
 
-    /// Logs an outbound request in the page's network panel until the guard finishes.
-    /// `eel.add_external_request(label, url)()` / `eel.remove_external_request(id, ok)()`.
+    /// Shows an outbound request in the UI's network panel until the guard finishes.
     pub fn external_request(&self, label: &str, url: &str) -> ExternalRequest {
         let rid = format!("r{}", self.next_rid.fetch_add(1, Ordering::Relaxed));
         self.host.call_js("add_external_request", vec![json!(label), json!(url)], Some(&rid));
         ExternalRequest { rid, finished: false }
     }
 
-    /// Blocks until the page is attached or `timeout` passes. Python polled `eel._websockets`.
+    /// Blocks until the UI is ready or `timeout` passes.
     pub fn wait_for_page(&self, timeout: std::time::Duration) -> bool {
         let deadline = std::time::Instant::now() + timeout;
         while !self.host.page_ready() {

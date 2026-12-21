@@ -1,4 +1,4 @@
-//! Positional arguments of an eel call, read with Python's loose conversions.
+//! Positional arguments of a [`crate::call`], read with Python's loose conversions.
 
 use serde::de::DeserializeOwned;
 use serde_json::Value;

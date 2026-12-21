@@ -93,36 +93,6 @@ pub fn md5_hex(data: &[u8]) -> String {
     hex::encode(Md5::digest(data))
 }
 
-fn slice<'a>(content: &'a [u8], offset: usize, size: usize) -> &'a [u8] {
-    let start = offset.min(content.len());
-    let end = (offset + size).min(content.len());
-    &content[start..end]
-}
-
-/// Inflate one `.tfa`, then md5 the whole archive and each `(key, offset, size)` slice.
-pub fn hash_archive_blocking<K: Clone>(tfa: &Path, entries: &[(K, usize, usize)]) -> Result<(String, Vec<(K, String)>)> {
-    let content = decompress_file(tfa)?;
-    let archive_hash = md5_hex(&content);
-    let hashes = entries.iter().map(|(k, off, size)| (k.clone(), md5_hex(slice(&content, *off, *size)))).collect();
-    Ok((archive_hash, hashes))
-}
-
-/// Inflate one `.tfa` and write each `(offset, size, relative_path)` under `dest_root`.
-/// Returns the number of files written.
-pub fn extract_archive_files_blocking(tfa: &Path, dest_root: &Path, specs: &[(usize, usize, String)]) -> Result<usize> {
-    let content = decompress_file(tfa)?;
-    let mut written = 0;
-    for (offset, size, rel) in specs {
-        let out = dest_root.join(rel);
-        if let Some(parent) = out.parent() {
-            std::fs::create_dir_all(parent)?;
-        }
-        std::fs::write(&out, slice(&content, *offset, *size))?;
-        written += 1;
-    }
-    Ok(written)
-}
-
 /// Every `index.tfi` under the game's archive folders (models/trove/directory.py).
 pub fn find_all_indexes(game_root: &Path) -> Vec<PathBuf> {
     let mut out = Vec::new();
@@ -193,12 +163,6 @@ pub fn read_archive_content(path: &Path) -> Result<Arc<Vec<u8>>> {
     Ok(content)
 }
 
-/// The bytes of one entry.
-pub fn read_entry(tfi_path: &Path, entry: &IndexEntry) -> Result<Vec<u8>> {
-    let content = read_archive_content(&archive_path(tfi_path, entry))?;
-    Ok(slice(&content, entry.offset as usize, entry.size as usize).to_vec())
-}
-
 // --- Parsed index cache -------------------------------------------------------------
 
 /// One file in a game subtree: the index it is listed in, its full path relative to the
@@ -221,14 +185,6 @@ impl GameIndex {
     pub fn find(&self, target: &str) -> Option<&IndexedFile> {
         let key = target.replace('\\', "/");
         self.by_path.get(&key).or_else(|| self.by_path.get(&key.to_lowercase())).map(|&i| &self.files[i])
-    }
-
-    /// Reads the bytes of the file at `target`, if it exists.
-    pub fn read(&self, target: &str) -> Result<Option<Vec<u8>>> {
-        match self.find(target) {
-            Some(f) => Ok(Some(read_entry(&f.tfi_path, &f.entry)?)),
-            None => Ok(None),
-        }
     }
 }
 

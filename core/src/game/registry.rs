@@ -48,25 +48,9 @@ impl TroveGamePath {
         TroveGamePath { path, steam: None, clean_name: name.to_string(), is_custom: true }
     }
 
-    /// `TroveGamePath(path, steam, name)` with all three given.
-    pub fn with(path: impl Into<PathBuf>, steam: Option<PathBuf>, name: Option<&str>) -> Self {
-        match name {
-            Some(n) if !n.is_empty() => {
-                let mut g = TroveGamePath::custom(path, n);
-                g.steam = steam;
-                g
-            }
-            _ => TroveGamePath::new(path, steam),
-        }
-    }
-
     pub fn name(&self) -> String {
         let platform = if self.is_steam() { "Steam" } else { "Glyph" };
         format!("({}) {}", platform, self.clean_name)
-    }
-
-    pub fn is_custom(&self) -> bool {
-        self.is_custom
     }
 
     pub fn is_glyph(&self) -> bool {
@@ -75,16 +59,6 @@ impl TroveGamePath {
 
     pub fn is_steam(&self) -> bool {
         !self.is_custom && self.steam.is_some()
-    }
-
-    pub fn icon(&self) -> &'static str {
-        if self.is_glyph() {
-            "icons/brands/glyph.png"
-        } else if self.is_steam() {
-            "icons/brands/steam.png"
-        } else {
-            "icons/brands/trove.png"
-        }
     }
 
     pub fn executable(&self) -> PathBuf {
@@ -189,10 +163,6 @@ pub fn files_with_suffix(dir: &Path, suffix: &str, recursive: bool) -> Vec<PathB
         }
     }
     out
-}
-
-pub fn sanity_check(path: &Path) -> bool {
-    find_trove_executable(path).is_some()
 }
 
 fn trove_from_steam_root(steam_root: &Path) -> Vec<TroveGamePath> {
@@ -304,19 +274,4 @@ pub fn get_trove_locations() -> Vec<TroveGamePath> {
     let found = scan();
     *cache = Some(found.clone());
     found
-}
-
-/// Adds a `Run` key so the app starts with Windows.
-#[cfg(windows)]
-pub fn add_to_startup(exe_path: &str, app_name: &str, args: &str) -> std::io::Result<()> {
-    use winreg::enums::{HKEY_CURRENT_USER, KEY_WRITE};
-    let key = winreg::RegKey::predef(HKEY_CURRENT_USER).open_subkey_with_flags(r"Software\Microsoft\Windows\CurrentVersion\Run", KEY_WRITE)?;
-    key.set_value(app_name, &format!("\"{}\" {}", exe_path, args))
-}
-
-#[cfg(windows)]
-pub fn remove_from_startup(app_name: &str) -> std::io::Result<()> {
-    use winreg::enums::{HKEY_CURRENT_USER, KEY_WRITE};
-    let key = winreg::RegKey::predef(HKEY_CURRENT_USER).open_subkey_with_flags(r"Software\Microsoft\Windows\CurrentVersion\Run", KEY_WRITE)?;
-    key.delete_value(app_name)
 }

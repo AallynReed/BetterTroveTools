@@ -46,7 +46,6 @@ pub fn commands() -> Vec<Cmd> {
         Cmd::std("site_modpack_delete", |a| manage("DELETE", &project("/modpacks/hub", a, ""), "Deleting modpack", Body::None)),
         Cmd::std("site_mod_detail", |a| manage_site(&project("/mods", a, ""), "Loading mod")),
         Cmd::std("site_modpack_detail", |a| manage_site(&project("/modpacks", a, ""), "Loading modpack")),
-        Cmd::std("site_mod_releases", |a| manage_site(&project("/mods", a, "/releases"), "Loading releases")),
         Cmd::std("site_mod_release_upload", release_upload),
         Cmd::std("site_mod_release_update", |a| {
             manage("PATCH", &format!("/mods/hub/releases/{}", seg(a, 0)), "Updating release", json_or(a.get(1), json!({})))
@@ -88,7 +87,6 @@ pub fn commands() -> Vec<Cmd> {
             manage("PUT", &path, "Saving mod list", Body::Json(json!({ "entries": entries })))
         }),
         Cmd::std("site_hub_search", hub_search),
-        Cmd::std("site_mod_branches", |a| manage("GET", &project("/mods/hub", a, "/branches"), "Loading variants", Body::None)),
         Cmd::std("site_giveaway_enter", |a| manage("POST", &format!("/giveaways/{}/enter", seg(a, 0)), "Entering giveaway", Body::None)),
         Cmd::std("site_giveaway_mine", |_| manage("GET", "/giveaways/mine", "Loading your giveaways", Body::None)),
     ]

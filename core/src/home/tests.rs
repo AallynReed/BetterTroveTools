@@ -11,7 +11,7 @@ use sha2::{Digest, Sha256};
 use super::event_notifications::{handle, EventNotifier};
 use super::feeds::{chaos_envelope, chaos_item, receive_payload, shape_payload, FEEDS};
 use super::live_feed::LiveFeed;
-use super::{delve, image_proxy, rotations};
+use super::{image_proxy, rotations};
 use crate::json::dumps;
 use crate::response::normalize;
 use crate::KIWI_API_BASE;
@@ -37,13 +37,11 @@ fn same(a: &Value, b: &Value) -> bool {
 fn rotation(name: &str, now: i64) -> Value {
     match name {
         "get_current_server_data" => normalize(rotations::current_server_data(now)),
-        "get_merchant_schedules" => normalize(rotations::merchant_schedules(now)),
         "get_yearly_calendar_data" => normalize(rotations::yearly_calendar_data(now)),
         "get_gardening_rotation" => normalize(rotations::gardening_rotation(now)),
         "get_d15_rotation" => normalize(rotations::d15_rotation(now)),
         "get_wild_mana_rotation" => normalize(rotations::wild_mana_rotation(now)),
         "get_stampy_rotation" => normalize(rotations::stampy_rotation(now)),
-        "get_delve_status" => normalize(delve::delve_status(now)),
         "chaos_fallback" => rotations::chaos_fallback_times(now),
         other => panic!("unknown rotation {}", other),
     }
@@ -77,31 +75,6 @@ fn rotations_match_python() {
 fn rotation_sweep_matches_python() {
     let path = std::env::var("BTT_HOME_SWEEP").expect("set BTT_HOME_SWEEP");
     check_rotations(&serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap());
-}
-
-/// `case` holds Python's `out`, or the `error` it raised.
-fn check_outcome(what: &str, input: &Value, got: anyhow::Result<Value>, case: &Value) {
-    match (got, case.get("error")) {
-        (Ok(v), None) => assert!(same(&v, &case["out"]), "{}: {}\n  want {}\n  got  {}", what, input, case["out"], v),
-        (Err(e), Some(want)) => assert_eq!(json!(e.to_string()), *want, "{}: {}", what, input),
-        (got, _) => panic!("{}: {} gave {:?}, Python {}", what, input, got.map_err(|e| e.to_string()), case),
-    }
-}
-
-#[test]
-fn delve_payloads_match_python() {
-    let golden = fixture("transforms.json");
-    for case in golden["delve_depth"].as_array().unwrap() {
-        check_outcome("normalize_depth", &case["in"], delve::normalize_depth(&case["in"]), case);
-    }
-    for case in golden["delve_payload"].as_array().unwrap() {
-        assert!(same(&delve::extract_payload(&case["in"]), &case["out"]), "extract_payload {}", case["in"]);
-    }
-    for case in golden["delve_week"].as_array().unwrap() {
-        let (week, current) = (case["week_id"].as_i64().unwrap(), case["current"].as_i64().unwrap());
-        let got = delve::week_data(week, current, &delve::extract_payload(&case["payload"]));
-        check_outcome("week_data", &case["payload"], got, case);
-    }
 }
 
 #[test]
@@ -315,7 +288,6 @@ fn live_matches_python() {
         check(feed.endpoint, &py["feeds"][feed.endpoint], &got);
     }
     check("get_chaos_chest_data", &py["chaos"], &crate::call("get_chaos_chest_data", vec![]).unwrap().unwrap());
-    check("get_delve_rotation", &py["delve"], &crate::call("get_delve_rotation", vec![]).unwrap().unwrap());
 
     for probe in py["proxy"].as_array().unwrap() {
         let (status, body, content_type) = image_proxy::fetch_image(probe["url"].as_str());

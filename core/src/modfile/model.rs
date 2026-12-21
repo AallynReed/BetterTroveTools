@@ -172,18 +172,6 @@ impl ModFile {
         Ok(*self.checksum.get_or_init(|| c))
     }
 
-    pub fn padded_data(&self) -> Result<Vec<u8>> {
-        let data = self.data()?;
-        let mut out = data.to_vec();
-        out.resize(format::padded_len(data.len()), 0);
-        Ok(out)
-    }
-
-    /// The file's entry in a `.tmod` header.
-    pub fn header_format(&self) -> Result<Vec<u8>> {
-        format::entry_header(&self.out_file()?)
-    }
-
     fn out_file(&self) -> Result<OutFile<'_>> {
         Ok(OutFile { path: &self.trove_path, index: self.index, offset: self.offset, data: self.data()?, checksum: self.checksum()? })
     }
@@ -369,25 +357,13 @@ impl TroveMod {
         self.get_property_value("SteamId")
     }
 
-    pub fn set_steam_id(&mut self, value: &str) {
-        self.add_property("SteamId", value);
-    }
-
     /// Trimmed; empty when the property is missing.
     pub fn mod_version(&self) -> String {
         self.get_property_value("modVersion").map(|v| strip(v).to_string()).unwrap_or_default()
     }
 
-    pub fn set_mod_version(&mut self, value: &str) {
-        self.add_property("modVersion", strip(value));
-    }
-
     pub fn game_version(&self) -> Option<&str> {
         self.get_property_value("gameVersion")
-    }
-
-    pub fn set_game_version(&mut self, value: &str) {
-        self.add_property("gameVersion", value);
     }
 
     pub fn notes(&self) -> Option<&str> {
@@ -425,26 +401,10 @@ impl TroveMod {
         self.get_property_value("subtype").map(|v| strip(v).to_string()).unwrap_or_default()
     }
 
-    pub fn set_subtype(&mut self, value: &str) {
-        self.add_property("subtype", strip(value));
-    }
-
     pub fn add_tag(&mut self, tag: &str) {
         let mut tags = self.tags();
         tags.push(tag.to_string());
         self.add_property("tags", &tags.join(","));
-    }
-
-    pub fn remove_tag(&mut self, tag: &str) -> Result<()> {
-        let mut tags = self.tags();
-        let i = tags.iter().position(|t| t == tag).ok_or_else(|| anyhow!("list.remove(x): x not in list"))?;
-        tags.remove(i);
-        self.add_property("tags", &tags.join(","));
-        Ok(())
-    }
-
-    pub fn is_btt_mod(&self) -> bool {
-        self.get_property_value("modLoader") == Some("BTT")
     }
 
     // --- files ---------------------------------------------------------------------
@@ -501,13 +461,6 @@ impl TroveMod {
         self.files.push(file);
         self.reset_cache();
         self.reorder_files()
-    }
-
-    pub fn remove_file(&mut self, index: usize) -> Result<ModFile> {
-        let f = self.files.remove(index);
-        self.reset_cache();
-        self.reorder_files()?;
-        Ok(f)
     }
 
     // --- naming --------------------------------------------------------------------

@@ -43,7 +43,6 @@ pub fn commands() -> Vec<Cmd> {
         Cmd::raw("get_trovesaurus_mods", trovesaurus::get_trovesaurus_mods),
         Cmd::raw("install_trovesaurus_mod", trovesaurus::install_trovesaurus_mod),
         Cmd::raw("delete_trovesaurus_installed_mod", trovesaurus::delete_trovesaurus_installed_mod),
-        Cmd::raw("open_url_in_browser", trovesaurus::open_url_in_browser),
         Cmd::raw("clear_trovesaurus_cache", trovesaurus::clear_trovesaurus_cache),
         Cmd::raw("get_steam_workshop_catalog", steam_catalog::get_steam_workshop_catalog),
         Cmd::raw("subscribe_workshop_item", steam_catalog::subscribe_workshop_item),
@@ -147,19 +146,16 @@ fn spawn(task: impl FnOnce() + Send + 'static) {
     }
 }
 
-/// `eel.<name>(payload)()`.
 fn js(name: &str, payload: Value) {
     if let Some(c) = try_ctx() {
         c.js(name, vec![payload]);
     }
 }
 
-/// `eel.add_external_request(label, url)()`.
 fn ext(label: &str, url: &str) -> Option<ExternalRequest> {
     try_ctx().map(|c| c.external_request(label, url))
 }
 
-/// `eel.remove_external_request(id, ok)()`.
 fn finish(req: Option<ExternalRequest>, ok: bool) {
     if let Some(r) = req {
         r.finish(ok);

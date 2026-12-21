@@ -265,19 +265,6 @@ pub fn manual_decompression(data: &[u8]) -> Vec<u8> {
     out
 }
 
-/// `TMod.manual_compression`.
-pub fn manual_compression(data: &[u8]) -> Vec<u8> {
-    let mut out = b"\x78\x01\x00\x00\x80\xff\x7f".to_vec();
-    for chunk in data.chunks(32768) {
-        out.extend_from_slice(chunk);
-        if chunk.len() == 32768 {
-            out.extend_from_slice(b"\x00\x00\x80\xff\x7f");
-        }
-    }
-    out.extend_from_slice(b"\x00\x00\x00\xff\xff");
-    out
-}
-
 /// `zlib.decompressobj().decompress(data)`: everything up to the end of the stream or
 /// the input, whichever comes first. Errors on a corrupt stream.
 pub fn inflate(data: &[u8]) -> Result<Vec<u8>, flate2::DecompressError> {

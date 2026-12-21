@@ -11,7 +11,6 @@ use crate::{Args, Cmd, Resp};
 pub fn commands() -> Vec<Cmd> {
     vec![
         Cmd::std("evaluate_gem", |a| guarded(a, "evaluate_gem", evaluate_gem, "GEM_EVALUATOR_FAILED")),
-        Cmd::std("guess_gem_procs", |a| guarded(a, "guess_gem_procs", guess_gem_procs, "GEM_EVALUATOR_GUESS_FAILED")),
         Cmd::std("guess_gem_stats", |a| guarded(a, "guess_gem_stats", guess_gem_stats, "GEM_EVALUATOR_STAT_GUESS_FAILED")),
         Cmd::std("evaluate_gem_simple", |a| guarded(a, "evaluate_gem_simple", evaluate_gem_simple, "GEM_EVALUATOR_SIMPLE_FAILED")),
         Cmd::std("get_gem_stat_range", |a| guarded(a, "get_gem_stat_range", get_gem_stat_range, "GEM_STAT_RANGE_FAILED")),
@@ -485,27 +484,6 @@ fn evaluate_gem(data: &Value) -> Result<Value, String> {
         "best_match": candidate,
         "available_extra_containers": available,
         "guessed_distribution": guessed,
-    });
-    Ok(Resp::ok(data).spread().into())
-}
-
-fn guess_gem_procs(data: &Value) -> Result<Value, String> {
-    let data = py::as_dict(data)?;
-    let (tier, kind, level) = read_gem(data)?;
-    let items = match stats_payload(data, "Exactly 3 stats are required.")? {
-        Ok(items) => items,
-        Err(resp) => return Ok(resp),
-    };
-    let stats = match check_types(&items, false)? {
-        Ok(stats) => stats,
-        Err(resp) => return Ok(resp),
-    };
-    let guessed = guess_distribution(tier, kind, level, &stats)?;
-    let preview = candidate_with(tier, kind, level, &stats, &guessed)?.json();
-    let data = json!({
-        "guessed_distribution": guessed,
-        "preview": preview,
-        "available_extra_containers": available_extra(level),
     });
     Ok(Resp::ok(data).spread().into())
 }

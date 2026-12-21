@@ -258,15 +258,6 @@ pub fn to_float(v: &Value) -> Result<f64, PyErr> {
     }
 }
 
-/// `isinstance(v, int)`, bools included, as an index.
-pub fn as_int(v: &Value) -> Option<i64> {
-    match v {
-        Value::Bool(b) => Some(*b as i64),
-        Value::Number(n) if !n.is_f64() => n.as_i64(),
-        _ => None,
-    }
-}
-
 /// The value `SomeIntEnum(v)` looks up: ints, bools and integral floats hash alike.
 pub fn enum_key(v: &Value) -> Option<i64> {
     match v {
@@ -362,17 +353,6 @@ pub fn strip_value(v: &Value) -> Result<String, PyErr> {
 
 // --- datetime ------------------------------------------------------------------------
 
-/// `datetime.now(UTC).isoformat()`.
-pub fn isoformat_utc(now: chrono::DateTime<chrono::Utc>) -> String {
-    use chrono::Timelike;
-    let micros = now.nanosecond() / 1000 % 1_000_000;
-    if micros == 0 {
-        now.format("%Y-%m-%dT%H:%M:%S+00:00").to_string()
-    } else {
-        format!("{}.{:06}+00:00", now.format("%Y-%m-%dT%H:%M:%S"), micros)
-    }
-}
-
 /// `datetime.utcnow().isoformat() + "Z"`.
 pub fn utcnow_iso_z() -> String {
     let now = chrono::Utc::now();
@@ -425,13 +405,5 @@ mod tests {
         assert!(int_loose(&json!("1_0")).is_err());
         assert_eq!(int_loose_underscores(&json!("1_0")).unwrap(), 10);
         assert_eq!(int_strip_underscores(&json!("x")).unwrap_err(), "invalid literal for int() with base 10: 'x'");
-    }
-
-    #[test]
-    fn isoformat_drops_zero_micros() {
-        use chrono::TimeZone;
-        let t = chrono::Utc.with_ymd_and_hms(2026, 1, 2, 3, 4, 5).unwrap();
-        assert_eq!(isoformat_utc(t), "2026-01-02T03:04:05+00:00");
-        assert_eq!(isoformat_utc(t + chrono::Duration::microseconds(120)), "2026-01-02T03:04:05.000120+00:00");
     }
 }

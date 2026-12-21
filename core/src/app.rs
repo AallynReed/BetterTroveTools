@@ -33,8 +33,6 @@ pub fn commands() -> Vec<Cmd> {
         Cmd::raw("start_self_update", start_self_update),
         Cmd::raw("get_update_target", get_update_target),
         Cmd::raw("clear_update_cache", |a| clear_update_cache(a.f64_or(0, 300.0))),
-        Cmd::raw("get_available_languages", |_| Ok(Value::Array(available_languages(&ctx().web_path("assets/locale"))))),
-        Cmd::raw("add_missing_translation_keys", add_missing_translation_keys),
         Cmd::std("get_system_info", |_| get_system_info()),
         Cmd::std("get_app_license", |_| get_app_license()),
     ]
@@ -203,68 +201,6 @@ pub fn available_languages(dir: &Path) -> Vec<Value> {
     }
     langs.sort_by(|a, b| (a.0 != "en_US", &a.1).cmp(&(b.0 != "en_US", &b.1)));
     langs.into_iter().map(|(code, name, percent)| json!({ "code": code, "name": name, "percent": percent })).collect()
-}
-
-fn add_missing_translation_keys(args: &Args) -> Result<Value> {
-    if !ctx().dev_mode {
-        return Ok(json!({ "success": true, "added": 0, "skipped": "not_dev_mode" }));
-    }
-    let locale = args.str(0);
-    let missing = args.get(1);
-    if !crate::args::truthy(missing) {
-        return Ok(json!({ "success": true }));
-    }
-    let file = ctx().web_path("assets/locale").join(format!("{}.json", locale));
-    if !file.exists() {
-        return Ok(json!({ "success": false, "error": "Locale file not found." }));
-    }
-    let run = || -> Result<Value> {
-        let mut data: Value = serde_json::from_str(&std::fs::read_to_string(&file)?)?;
-        let mut items = Vec::new();
-        for item in missing.as_array().into_iter().flatten() {
-            let (token, kind) = match item {
-                Value::Object(o) => (o.get("token").map(crate::args::to_str).unwrap_or_default(), o.get("kind").and_then(Value::as_str).unwrap_or("content").to_string()),
-                other => (crate::args::to_str(other), "content".to_string()),
-            };
-            if !token.is_empty() {
-                let kind = if kind == "ui" || kind == "content" { kind } else { "content".into() };
-                items.push((token, kind));
-            }
-        }
-        let obj = data.as_object_mut().ok_or_else(|| anyhow::anyhow!("locale file is not an object"))?;
-        let new_shape = ["strings", "content", "meta"].iter().any(|k| obj.contains_key(*k));
-        let mut added = 0;
-        if new_shape {
-            for (token, kind) in &items {
-                let target = if kind == "ui" { "strings" } else { "content" };
-                let map = obj.entry(target).or_insert_with(|| json!({}));
-                if let Some(m) = map.as_object_mut() {
-                    if !m.contains_key(token) {
-                        m.insert(token.clone(), json!(""));
-                        added += 1;
-                    }
-                }
-            }
-        } else {
-            let map = obj.entry("keys").or_insert_with(|| json!({}));
-            if let Some(m) = map.as_object_mut() {
-                for (token, kind) in &items {
-                    if kind == "ui" {
-                        continue;
-                    }
-                    if !m.contains_key(token) {
-                        m.insert(token.clone(), json!(""));
-                        added += 1;
-                    }
-                }
-            }
-        }
-        if added > 0 {
-            std::fs::write(&file, crate::json::dumps_indent_utf8(&data, 4))?;
-        }
-        Ok(json!({ "success": true, "added": added }))
-    };
-    Ok(run().unwrap_or_else(|e| json!({ "success": false, "error": e.to_string() })))
 }
 
 // --- Self-update ------------------------------------------------------------------------
@@ -593,16 +529,6 @@ pub fn sweep_stale_update_cache() {
     clear_update_cache_files(24.0 * 60.0 * 60.0);
 }
 
-/// The settings file's `close_to_tray` (default on).
-pub fn close_to_tray_enabled() -> bool {
-    crate::settings::read_settings_dict().get("close_to_tray") != Some(&Value::Bool(false))
-}
-
-/// Whether rotation reminders are on (keeps the tray icon visible). Default off.
-pub fn notifications_enabled() -> bool {
-    matches!(crate::settings::read_settings_dict().get("notifications"), Some(Value::Object(n)) if n.get("enabled") == Some(&Value::Bool(true)))
-}
-
 /// main.py `active_game_install`: the remembered install if it still holds a Trove exe,
 /// else the first valid detected one.
 pub fn active_game_install() -> Option<String> {
@@ -637,12 +563,10 @@ mod tests {
     }
 }
 
-// --- Kiwi API on behalf of the page --------------------------------------------------
+// --- Kiwi API -------------------------------------------------------------------------
 
-/// `kiwi_request(method, path, body, label)`: the page's `BTT_Kiwi` calls, made here because
-/// the API's CORS allowlist doesn't include the desktop page's origin. `path` is relative to
-/// the API root; `body` is null, `{"json": value}` or `{"form": [{name, value}` or
-/// `{name, filename, content_type, data_b64}]}`. Returns `{status, body}` with the text body.
+/// `kiwi_request(method, path, body, label)`. `path` is relative to the API root; `body` is
+/// null, `{"json": value}` or `{"form": [{name, value}` or `{name, filename, content_type, data_b64}]}`. Returns `{status, body}` with the text body.
 fn kiwi_request(args: &Args) -> Result<Value> {
     use base64::Engine;
     let method = args.str_or(0, "GET").to_uppercase();

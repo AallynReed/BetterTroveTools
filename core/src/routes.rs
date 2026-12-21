@@ -1,10 +1,7 @@
-//! The plain-HTTP surface bottle used to serve next to eel (`/api/cache/...`, the image
-//! proxy, the Blueprint Editor's `/api/...`). The shell serves these on its own URI scheme;
-//! the page's bridge rewrites `fetch("/api/...")` to it.
+//! In-process HTTP-style routes the native app requests through [`handle`]: `/api/cache/...`,
+//! the image proxy and the Blueprint Editor's `/api/...`.
 
 use std::collections::HashMap;
-
-use serde_json::Value;
 
 use crate::paths::get_cache_root;
 
@@ -22,11 +19,6 @@ pub struct Request {
 impl Request {
     pub fn header(&self, name: &str) -> Option<&str> {
         self.headers.iter().find(|(k, _)| k.eq_ignore_ascii_case(name)).map(|(_, v)| v.as_str())
-    }
-
-    /// A query parameter, percent-decoded. The last one wins when repeated, as in bottle.
-    pub fn query_param(&self, name: &str) -> Option<String> {
-        parse_query(&self.query).into_iter().rev().find(|(k, _)| k == name).map(|(_, v)| v)
     }
 }
 
@@ -70,11 +62,6 @@ pub struct Response {
 impl Response {
     pub fn new(status: u16, content_type: &str, body: Vec<u8>) -> Self {
         Response { status, headers: vec![("Content-Type".into(), content_type.into())], body }
-    }
-
-    /// `json.dumps(payload)` with `Cache-Control: no-store`.
-    pub fn json(payload: &Value, status: u16) -> Self {
-        Response::new(status, "application/json", crate::json::dumps(payload).into_bytes()).header("Cache-Control", "no-store")
     }
 
     pub fn bytes(body: Vec<u8>, content_type: &str) -> Self {
@@ -148,11 +135,8 @@ pub fn routes() -> Vec<Route> {
 pub fn handle(req: &Request) -> Response {
     static ROUTES: std::sync::OnceLock<Vec<Route>> = std::sync::OnceLock::new();
     let routes = ROUTES.get_or_init(routes);
-    if req.method.eq_ignore_ascii_case("OPTIONS") {
-        return Response::new(204, "text/plain", Vec::new());
-    }
     for route in routes {
-        if !route.method.eq_ignore_ascii_case(&req.method) && !(route.method == "GET" && req.method.eq_ignore_ascii_case("HEAD")) {
+        if !route.method.eq_ignore_ascii_case(&req.method) {
             continue;
         }
         if let Some(params) = route.matches(&req.path) {

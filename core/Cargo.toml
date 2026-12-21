@@ -4,7 +4,7 @@ version = "0.1.0"
 edition.workspace = true
 license.workspace = true
 authors.workspace = true
-description = "Better Trove Tools backend: everything the frontend calls through eel"
+description = "Better Trove Tools backend for the native app"
 
 [features]
 default = ["home", "gems", "codexes", "modfile", "modder_tools", "file_manager", "mod_manager", "blueprint", "auth"]
@@ -54,7 +54,7 @@ zlib-rs = "=0.5.2"  # last release byte-identical to CPython 3.14's zlib-ng 2.2.
 
 [target.'cfg(windows)'.dependencies]
 winreg = "0.56"
-windows-sys = { version = "0.101", features = ["Win32_Foundation", "Win32_Security_Cryptography", "Win32_System_Memory"] }
+windows-sys = { version = "0.101", features = ["Win32_Foundation", "Win32_Security_Cryptography"] }
 
 [dev-dependencies]
 tempfile = "3"

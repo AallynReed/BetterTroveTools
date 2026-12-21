@@ -11,15 +11,15 @@ use super::now_utc;
 use crate::args::Args;
 use crate::ctx::{ctx, Dialog};
 use crate::game::DIRECTORIES;
-use crate::py::{self, display, file_name, file_suffix, path_arg, str_of, strip, strip_value, truthy, Rglob};
+use crate::py::{self, display, file_name, file_suffix, path_arg, str_of, strip, strip_value, truthy};
 use crate::modfile::format::Reader;
 use crate::modfile::{blocklist, normalize_internal_path, ModFile, ModKind, TroveMod};
 
 // --- cancellation -------------------------------------------------------------------
 
-const OPERATIONS: [&str; 4] = ["extract_tmod", "detect_overrides", "auto_structure_workspace", "build_tmod"];
+const OPERATIONS: [&str; 3] = ["extract_tmod", "detect_overrides", "build_tmod"];
 
-static CANCEL_FLAGS: [AtomicBool; 4] = [const { AtomicBool::new(false) }; 4];
+static CANCEL_FLAGS: [AtomicBool; 3] = [const { AtomicBool::new(false) }; 3];
 
 fn flag(op: &str) -> Option<&'static AtomicBool> {
     OPERATIONS.iter().position(|o| *o == op).map(|i| &CANCEL_FLAGS[i])
@@ -105,16 +105,10 @@ const KNOWN_MOD_SUBTYPES: [&str; 18] = [
     "Vanguardian",
 ];
 
-const IGNORED_EXTENSIONS: [&str; 14] = [".tfi", ".tfa", ".exe", ".dll", ".tmod", ".zip", ".cfg", ".txt", ".log", ".ini", ".toml", ".json", ".xml", ".dat"];
-
 const PREVIEW_EXTENSIONS: [&str; 3] = [".png", ".jpg", ".jpeg"];
 
 pub(super) fn valid_dir(name: &str) -> bool {
     DIRECTORIES.contains(&name.to_lowercase().as_str())
-}
-
-fn ignored_extension(path: &Path) -> bool {
-    IGNORED_EXTENSIONS.contains(&file_suffix(path).to_lowercase().as_str())
 }
 
 /// `_decode_data_url`.
@@ -266,16 +260,6 @@ fn unlink_missing_ok(path: &Path) -> Result<()> {
     }
 }
 
-/// Every `index.tfi` under the game's archive folders mapped from lowercase file name
-/// to the full posix path of its first occurrence.
-fn game_file_map(game_path: &Path, op: &str, log_failures: bool) -> Result<std::collections::HashMap<String, String>> {
-    let mut map = std::collections::HashMap::new();
-    for full in game_index_paths(game_path, op, log_failures)? {
-        map.entry(py::name_of(&full).to_lowercase()).or_insert(full);
-    }
-    Ok(map)
-}
-
 /// The full posix path of every file the game's `index.tfi`s list, in scan order.
 pub(super) fn game_index_paths(game_path: &Path, op: &str, log_failures: bool) -> Result<Vec<String>> {
     let mut out = Vec::new();
@@ -321,10 +305,6 @@ fn dialog(title: &str, dir: Option<String>) -> Dialog {
         Some(dir) => d.initial_dir(dir),
         None => d,
     }
-}
-
-pub fn ask_mod_source_directory(_: &Args) -> Result<Value> {
-    Ok(json!(ctx().host().pick_folder(Dialog::new("Select Mod Source Folder")).map(|p| py::tk_path(&p)).unwrap_or_default()))
 }
 
 pub fn ask_tmod_file(_: &Args) -> Result<Value> {
@@ -596,47 +576,6 @@ pub fn detect_override_files(a: &Args) -> Result<Value> {
             }
         }
         Ok(json!({"success": true, "files": files}))
-    }))
-}
-
-pub fn auto_structure_workspace(a: &Args) -> Result<Value> {
-    Ok(guarded(|| {
-        reset_cancel_flag("auto_structure_workspace");
-        let game_path = path_arg(a.get(1))?;
-        let workspace = path_arg(a.get(0))?;
-        if !game_path.exists() || !workspace.exists() {
-            return Ok(failed("Invalid game path or workspace directory."));
-        }
-        let file_map = game_file_map(&game_path, "auto_structure_workspace", true)?;
-        let mut moved = 0;
-        for d in DIRECTORIES {
-            raise_if_cancelled("auto_structure_workspace")?;
-            let target_dir = workspace.join(d);
-            if !target_dir.exists() {
-                continue;
-            }
-            for file in Rglob::new(&target_dir) {
-                raise_if_cancelled("auto_structure_workspace")?;
-                if !file.is_file() || ignored_extension(&file) {
-                    continue;
-                }
-                if py::path_parts(&display(&file)).iter().any(|p| p.to_lowercase() == "override") {
-                    continue;
-                }
-                let Some(expected) = file_map.get(&file_name(&file).to_lowercase()) else { continue };
-                let mut parts: Vec<&str> = expected.split('/').collect();
-                parts.insert(parts.len() - 1, "override");
-                let new_path = py::join(&workspace, &parts.join("/"));
-                if !py::same_path(&py::resolve(&file), &py::resolve(&new_path)) {
-                    if let Some(parent) = new_path.parent() {
-                        py::mkdir_all(parent)?;
-                    }
-                    py::shutil_move(&file, &new_path)?;
-                    moved += 1;
-                }
-            }
-        }
-        Ok(json!({"success": true, "count": moved}))
     }))
 }
 

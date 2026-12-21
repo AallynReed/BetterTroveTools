@@ -12,7 +12,6 @@ use crate::{Cmd, Resp};
 pub fn commands() -> Vec<Cmd> {
     vec![
         Cmd::std("get_current_server_data", |_| Ok(current_server_data(now_us()))),
-        Cmd::std("get_merchant_schedules", |_| Ok(merchant_schedules(now_us()))),
         Cmd::std("get_yearly_calendar_data", |_| Ok(yearly_calendar_data(now_us()))),
         Cmd::std("get_gardening_rotation", |_| Ok(gardening_rotation(now_us()))),
         Cmd::std("get_d15_rotation", |_| Ok(d15_rotation(now_us()))),
@@ -166,53 +165,6 @@ pub fn chaos_fallback_times(now: i64) -> Value {
     let base = first_fluxion() + TROVE_TIME;
     let start = base + periods(base, now, WEEK) * WEEK;
     json!({ "start": ts(start), "end": ts(start + WEEK) })
-}
-
-pub fn merchant_schedules(now: i64) -> Value {
-    let st = ServerTime::at(now);
-    let span = |s: i64, e: i64| json!({ "start": ts(s), "end": ts(e) });
-
-    let dragon = {
-        let base = first_corruxion() + TROVE_TIME;
-        let mut s = base + periods(base, now, 14 * DAY) * 14 * DAY;
-        if s + 3 * DAY < now {
-            s += 14 * DAY;
-        }
-        (0..8).map(|i| span(s + i * 14 * DAY, s + i * 14 * DAY + 3 * DAY)).collect::<Vec<_>>()
-    };
-
-    let fluxion = {
-        let base = first_fluxion() + TROVE_TIME;
-        let mut intervals = periods(base, now, WEEK);
-        let mut s = base + intervals * WEEK;
-        if s + 3 * DAY < now {
-            s += WEEK;
-            intervals += 1;
-        }
-        (0..8)
-            .map(|i| {
-                let start = s + i * WEEK;
-                let name = if (intervals + i).rem_euclid(2) == 0 { "Voting" } else { "Selling" };
-                json!({ "start": ts(start), "end": ts(start + 3 * DAY), "name": name })
-            })
-            .collect::<Vec<_>>()
-    };
-
-    let mut invasion = Vec::new();
-    let mut cycle = st.invasion_cycle().0;
-    while invasion.len() < 8 {
-        let start = first_invasion() + cycle * INVASION_INTERVAL;
-        if st.is_invasion_week(start) {
-            let end = start + INVASION_DURATION;
-            if end > st.now {
-                invasion.push(span(start + TROVE_TIME, end + TROVE_TIME));
-            }
-        }
-        cycle += 1;
-    }
-
-    let data = json!({ "corruxion": dragon, "fluxion": fluxion, "invasion": invasion });
-    Resp::ok(data).spread().into()
 }
 
 /// The weekly-buff rows of the calendar. Python stops at the first error and keeps

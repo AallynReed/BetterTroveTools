@@ -9,19 +9,6 @@ pub fn latin1(raw: &[u8]) -> String {
     raw.iter().map(|&b| b as char).collect()
 }
 
-/// `bytes.decode("ascii", errors="ignore")`.
-pub fn ascii_ignore(raw: &[u8]) -> String {
-    raw.iter().filter(|b| b.is_ascii()).map(|&b| b as char).collect()
-}
-
-/// `bytes.decode("utf-8", errors="ignore")`.
-pub fn utf8_ignore(raw: &[u8]) -> String {
-    match std::str::from_utf8(raw) {
-        Ok(s) => s.to_string(),
-        Err(_) => raw.utf8_chunks().map(|c| c.valid()).collect(),
-    }
-}
-
 /// `bytes.decode("utf-8")`, failing with the `UnicodeDecodeError` text Python gives.
 pub fn utf8(b: &[u8]) -> Result<&str, PyErr> {
     std::str::from_utf8(b).map_err(|e| {
@@ -43,11 +30,6 @@ pub fn utf8(b: &[u8]) -> Result<&str, PyErr> {
 pub fn decode_lossy_sig(bytes: &[u8]) -> String {
     let bytes = bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(bytes);
     String::from_utf8_lossy(bytes).into_owned()
-}
-
-/// True for bytes 32..127 (the `all(32 <= b < 127 ...)` checks).
-pub fn printable(raw: &[u8]) -> bool {
-    raw.iter().all(|&b| (32..127).contains(&b))
 }
 
 /// `haystack.find(needle, start)`.
@@ -72,25 +54,6 @@ pub fn find(haystack: &[u8], needle: &[u8], start: usize) -> Option<usize> {
     None
 }
 
-/// `haystack.rfind(needle)`.
-pub fn rfind(haystack: &[u8], needle: &[u8]) -> Option<usize> {
-    if needle.len() > haystack.len() {
-        return None;
-    }
-    (0..=haystack.len() - needle.len()).rev().find(|&i| haystack[i..].starts_with(needle))
-}
-
-/// `needle in haystack`.
-pub fn contains(haystack: &[u8], needle: &[u8]) -> bool {
-    find(haystack, needle, 0).is_some()
-}
-
-/// `data[start:end]` with Python's clamping.
-pub fn slice(data: &[u8], start: usize, end: usize) -> &[u8] {
-    let end = end.min(data.len());
-    &data[start.min(end)..end]
-}
-
 /// `data[start:stop]` with negative indices counted from the end.
 pub fn slice_signed(data: &[u8], start: i64, stop: i64) -> &[u8] {
     let len = data.len() as i64;
@@ -101,11 +64,6 @@ pub fn slice_signed(data: &[u8], start: i64, stop: i64) -> &[u8] {
     } else {
         &data[start as usize..stop as usize]
     }
-}
-
-/// `hex().upper()`.
-pub fn hex_upper(raw: &[u8]) -> String {
-    hex::encode_upper(raw)
 }
 
 /// `repr(bytes)`.
@@ -215,15 +173,12 @@ mod tests {
         assert_eq!(find(b"abcabc", b"abc", 1), Some(3));
         assert_eq!(find(b"abc", b"", 2), Some(2));
         assert_eq!(find(b"abc", b"d", 0), None);
-        assert_eq!(rfind(b"_UIx_UI", b"_UI"), Some(4));
-        assert_eq!(utf8_ignore(b"a\xffb\xe2\x82"), "ab");
     }
 
     #[test]
     fn slices_like_python() {
         assert_eq!(slice_signed(b"0123456789", 8, 13), b"89");
         assert_eq!(slice_signed(b"0123456789", 12, 17), b"");
-        assert_eq!(slice(b"0123", 3, 9), b"3");
     }
 
     #[test]

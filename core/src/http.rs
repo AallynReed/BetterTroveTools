@@ -17,7 +17,6 @@ pub struct Request {
     method: String,
     url: String,
     headers: Vec<(String, String)>,
-    query: Vec<(String, String)>,
     timeout: Option<Duration>,
 }
 
@@ -28,7 +27,6 @@ impl Request {
             method: method.to_ascii_uppercase(),
             url: url.to_string(),
             headers: Vec::new(),
-            query: Vec::new(),
             timeout: None,
         }
     }
@@ -36,11 +34,6 @@ impl Request {
     pub fn set(mut self, name: &str, value: &str) -> Self {
         self.headers.retain(|(k, _)| !k.eq_ignore_ascii_case(name));
         self.headers.push((name.to_string(), value.to_string()));
-        self
-    }
-
-    pub fn query(mut self, name: &str, value: &str) -> Self {
-        self.query.push((name.to_string(), value.to_string()));
         self
     }
 
@@ -59,12 +52,7 @@ impl Request {
     }
 
     fn run<B: ureq::AsSendBody>(self, body: B) -> Result<Response> {
-        let mut url = self.url;
-        if !self.query.is_empty() {
-            let pairs: Vec<(&str, String)> = self.query.iter().map(|(k, v)| (k.as_str(), v.clone())).collect();
-            url.push(if url.contains('?') { '&' } else { '?' });
-            url.push_str(&urlencode(&pairs));
-        }
+        let url = self.url;
         let mut builder = ureq::http::Request::builder().method(self.method.as_str()).uri(url.as_str());
         for (k, v) in &self.headers {
             builder = builder.header(k.as_str(), v.as_str());
@@ -195,10 +183,6 @@ pub fn raise_for_status(resp: Response) -> Result<Response> {
         _ => return Ok(resp),
     };
     Err(anyhow!("{} {} Error: {} for url: {}", status, kind, resp.status_text(), resp.get_url()))
-}
-
-pub fn is_ok(resp: &Response) -> bool {
-    (200..300).contains(&resp.status())
 }
 
 /// The whole body as bytes (no size cap beyond `limit`).

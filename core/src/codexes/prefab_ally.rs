@@ -156,7 +156,6 @@ impl PrefabIndex {
         self.by_key.get(lower_key).map(|&i| &self.index.files[i])
     }
 
-    /// The file [`PrefabIndex::read_prefab_content`] would read.
     pub fn lookup_prefab(&self, prefab_path: &str) -> Option<&IndexedFile> {
         let normalized = py::strip(&prefab_path.replace('\\', "/")).to_string();
         let normalized = normalized.strip_suffix(".binfab").unwrap_or(&normalized);
@@ -173,14 +172,6 @@ impl PrefabIndex {
 
     pub fn keys(&self) -> impl Iterator<Item = &str> {
         self.by_key.keys().map(String::as_str)
-    }
-
-    /// `read_prefab_content`: `(prefab_path, bytes)` for a path with or without `.binfab`.
-    pub fn read_prefab_content(&self, prefab_path: &str) -> Result<Option<(String, Blob)>> {
-        match self.lookup_prefab(prefab_path) {
-            Some(f) => Ok(Some((f.full_path.clone(), read_file(f)?))),
-            None => Ok(None),
-        }
     }
 }
 
@@ -531,12 +522,6 @@ pub struct PrefabMatch<'a> {
     pub prefab_path: &'a str,
     /// The ally/mount key, or the memento identifier.
     pub key: String,
-}
-
-impl PrefabMatch<'_> {
-    pub fn internal_name(&self) -> String {
-        self.file.entry.name.replace('\\', "/")
-    }
 }
 
 /// Index files under `prefix` ending in `.binfab`, keyed by `key_of`.

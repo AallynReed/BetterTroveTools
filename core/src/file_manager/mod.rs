@@ -112,7 +112,7 @@ fn outcome(result: Result<Value>) -> Value {
 
 // --- Progress -------------------------------------------------------------------------
 
-/// `eel.update_progress_ui(done, total, label, phase, eta, elapsed)`.
+/// Pushes `update_progress_ui(done, total, label, phase, eta, elapsed)`.
 fn progress(done: usize, total: usize, label: &str, phase: &str, start: Instant) {
     let elapsed = start.elapsed().as_secs_f64();
     let eta = if elapsed > 0.5 && done > 0 { json!(((total as f64 - done as f64) / (done as f64 / elapsed)) as i64) } else { json!("") };

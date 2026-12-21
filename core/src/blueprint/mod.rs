@@ -531,7 +531,7 @@ fn os_error(e: &std::io::Error, path: &str) -> String {
 }
 
 /// `save_blueprint_editor_file(filename, data_base64)`: the page's downloads, through a
-/// Save As dialog (WebView2 has no download shelf).
+/// Save As dialog.
 fn save_blueprint_editor_file(a: &Args) -> anyhow::Result<Value> {
     let raw = if truthy(a.get(0)) { a.str(0) } else { "download".into() };
     let name = raw.replace('\\', "/").rsplit('/').next().unwrap_or("").to_string();

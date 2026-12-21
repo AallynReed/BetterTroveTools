@@ -52,16 +52,6 @@ pub struct ModAuthor {
     pub role: Option<String>,
 }
 
-impl ModAuthor {
-    pub fn avatar_url(&self) -> String {
-        match self.avatar.as_deref() {
-            None | Some("") => String::new(),
-            Some(a) if a.starts_with("//") => format!("https:{}", a),
-            Some(a) => a.replace("http:", "https:"),
-        }
-    }
-}
-
 /// `Mod`: a catalog entry plus what the Mod Manager learned about the installed copy.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Mod {
@@ -116,22 +106,6 @@ impl Mod {
             },
             obsolete: int_or(m, "obsolete", 0)?,
         })
-    }
-
-    pub fn hashes(&self) -> Vec<&str> {
-        self.file_objs.iter().map(|f| f.hash.as_str()).collect()
-    }
-
-    pub fn contains(&self, hash: &str) -> bool {
-        self.file_objs.iter().any(|f| f.hash == hash)
-    }
-
-    pub fn url(&self) -> String {
-        format!("https://trovesaurus.com/mod={}", self.id)
-    }
-
-    pub fn is_obsolete(&self) -> bool {
-        self.obsolete != 0
     }
 
     /// The non-config files, newest (highest id) first.

@@ -28,7 +28,6 @@ pub fn commands() -> Vec<Cmd> {
     use steam_workshop as sw;
     vec![
         Cmd::std("cancel_modder_tools_operation", tools::cancel_modder_tools_operation),
-        Cmd::std("ask_mod_source_directory", tools::ask_mod_source_directory),
         Cmd::std("ask_tmod_file", tools::ask_tmod_file),
         Cmd::std("ask_import_file", tools::ask_import_file),
         Cmd::std("ask_extract_destination", tools::ask_extract_destination),
@@ -39,7 +38,6 @@ pub fn commands() -> Vec<Cmd> {
         Cmd::std("extract_edit_files", tools::extract_edit_files),
         Cmd::std("load_tmod_for_edit", tools::load_tmod_for_edit),
         Cmd::std("detect_override_files", tools::detect_override_files),
-        Cmd::std("auto_structure_workspace", tools::auto_structure_workspace),
         Cmd::std("get_missing_files", tools::get_missing_files),
         Cmd::std("build_tmod", tools::build_tmod),
         Cmd::raw("ask_build_source_directory", build_source::ask_build_source_directory),

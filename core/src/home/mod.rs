@@ -1,7 +1,6 @@
 //! The home dashboard: backend/home.py, backend/live_feed.py,
 //! backend/event_notifications.py, utils/trove/server_time.py and utils/image_proxy.py.
 
-mod delve;
 mod event_notifications;
 mod feeds;
 mod image_proxy;
@@ -19,7 +18,6 @@ use crate::Cmd;
 pub fn commands() -> Vec<Cmd> {
     let mut all = feeds::commands();
     all.extend(rotations::commands());
-    all.extend(delve::commands());
     all.push(Cmd::std("get_live_feed_status", live_feed::get_live_feed_status));
     all.push(Cmd::std("apply_event_notifications", event_notifications::apply_event_notifications));
     all
