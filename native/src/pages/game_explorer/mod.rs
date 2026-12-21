@@ -944,13 +944,17 @@ pub fn open_tab(state: &mut State, tab: &str) {
 mod tests {
     use super::*;
 
+    fn scratch() -> std::path::PathBuf {
+        std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/native-tests/game_explorer")
+    }
+
     /// Loads the real install's tree through core into a scratch profile and times the hot paths.
     /// `cargo test -p btt-native game_explorer::tests::real_tree -- --ignored --nocapture`
     #[test]
     #[ignore]
     fn real_tree() {
         let game = std::env::var("BTT_GX_GAME").unwrap_or_else(|_| r"C:\Program Files (x86)\Glyph\Games\Trove\Live".into());
-        std::env::set_var("BTT_DATA_DIR", r"S:\Claude Work\BetterTroveTools\native-ui\game_explorer\measure");
+        std::env::set_var("BTT_DATA_DIR", scratch().join("measure"));
         let started = Instant::now();
         let v = btt_core::call("load_entire_game_tree", vec![json!(game)]).unwrap().unwrap();
         let Done::Finished(data) = api::finished(v).unwrap() else { panic!("cancelled") };
@@ -993,7 +997,7 @@ mod tests {
     #[test]
     #[ignore]
     fn real_extract() {
-        let scratch = std::path::PathBuf::from(r"S:\Claude Work\BetterTroveTools\native-ui\game_explorer");
+        let scratch = scratch();
         std::env::set_var("BTT_DATA_DIR", scratch.join("measure"));
         let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).parent().unwrap().to_path_buf();
         btt_core::init(Box::new(crate::host::NativeHost), root, true, None);

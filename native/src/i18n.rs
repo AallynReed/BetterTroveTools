@@ -72,19 +72,30 @@ fn native_english() -> &'static Map<String, Value> {
     EN.get_or_init(|| strings_of(native_file("en_US")).0)
 }
 
-static ACTIVE: RwLock<Option<Table>> = RwLock::new(None);
+#[cfg(not(test))]
+fn active() -> &'static RwLock<Option<Table>> {
+    static ACTIVE: RwLock<Option<Table>> = RwLock::new(None);
+    &ACTIVE
+}
+
+/// Tests run in parallel, one thread each, so each test gets its own language.
+#[cfg(test)]
+fn active() -> &'static RwLock<Option<Table>> {
+    thread_local!(static ACTIVE: &'static RwLock<Option<Table>> = Box::leak(Box::new(RwLock::new(None))));
+    ACTIVE.with(|a| *a)
+}
 
 /// Switches the language; unknown codes fall back to English.
 pub fn set_language(code: &str) {
     let code = if web_file(code).is_some() { code } else { "en_US" };
-    if ACTIVE.read().as_ref().is_some_and(|t| t.code == code) {
+    if active().read().as_ref().is_some_and(|t| t.code == code) {
         return;
     }
-    *ACTIVE.write() = Some(load(code));
+    *active().write() = Some(load(code));
 }
 
 pub fn language() -> String {
-    ACTIVE.read().as_ref().map(|t| t.code.clone()).unwrap_or_else(|| "en_US".into())
+    active().read().as_ref().map(|t| t.code.clone()).unwrap_or_else(|| "en_US".into())
 }
 
 pub struct Language {
@@ -118,7 +129,7 @@ fn present(v: &Value) -> bool {
 
 /// The translation for `token`, still a plural object when it is one.
 fn resolve(token: &str) -> Value {
-    let guard = ACTIVE.read();
+    let guard = active().read();
     let empty = Table::default();
     let table = guard.as_ref().unwrap_or(&empty);
     let ids = ids();

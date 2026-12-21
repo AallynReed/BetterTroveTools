@@ -256,7 +256,7 @@ mod tests {
     #[test]
     #[cfg(windows)]
     fn core_keeps_native_settings_on_save() {
-        let dir = std::path::PathBuf::from(r"S:\Claude Work\BetterTroveTools\native-ui\test-profile");
+        let dir = std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../target/native-tests/profile"));
         std::fs::create_dir_all(&dir).unwrap();
         std::env::set_var("APPDATA", &dir);
         let mut s = Settings::default();
