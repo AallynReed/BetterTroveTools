@@ -29,6 +29,7 @@ use model::{Codex, Data, Hue, Line, Row};
 
 const STATE_KEY: &str = "state_codexes";
 const PREFAB_MISSING: &str = "Prefabs directory was not found:";
+const ALLIES_HINT: &str = "hint_allies_search_shortcuts_v1";
 
 #[derive(Debug, Default)]
 struct Slot {
@@ -104,6 +105,7 @@ pub enum Message {
     FocusSearch,
     Step(i64),
     Detail(Option<u32>),
+    DismissHint,
 }
 
 // --- Per-codex description ------------------------------------------------------------------
@@ -442,7 +444,7 @@ pub fn event(state: &mut State, event: &Event, cx: &mut Cx) -> Task<Message> {
     Task::none()
 }
 
-/// Ctrl+F focuses the search; in Allies, Mounts and Dragons, Up and Down in the search step
+/// Ctrl+F or / focuses the search; in Allies, Mounts and Dragons, Up and Down in the search step
 /// through the results, as their web scripts do.
 fn key(state: &mut State, event: &Event, cx: &mut Cx) -> Task<Message> {
     use iced::keyboard::key::Named;
@@ -450,8 +452,10 @@ fn key(state: &mut State, event: &Event, cx: &mut Cx) -> Task<Message> {
         return Task::none();
     }
     let stepping = matches!(state.tab, Codex::Allies | Codex::Mounts | Codex::Dragons);
+    let find = state.tab != Codex::Styles;
     let message = match (event.key_char(), event.key_named()) {
-        (Some(('f', mods, _)), _) if mods.command() && stepping => Message::FocusSearch,
+        (Some(('f', mods, _)), _) if mods.command() && find => Message::FocusSearch,
+        (Some(('/', _, false)), _) if find => Message::FocusSearch,
         (_, Some((Named::ArrowDown, _, true))) if stepping => Message::Step(1),
         (_, Some((Named::ArrowUp, _, true))) if stepping => Message::Step(-1),
         _ => return Task::none(),
@@ -627,6 +631,7 @@ pub fn update(state: &mut State, message: Message, cx: &mut Cx) -> Task<Message>
             return task;
         }
         Message::Detail(d) => state.detail = d,
+        Message::DismissHint => cx.set_pref(ALLIES_HINT, serde_json::json!("dismissed")),
     }
     Task::none()
 }
@@ -642,7 +647,7 @@ fn persist_and(state: &mut State, cx: &mut Cx, c: Codex) -> Task<Message> {
 pub fn view<'a>(state: &'a State, shared: &'a Shared) -> Element<'a, Message> {
     let accent = parse_hex(&shared.settings.accent()).unwrap_or(Color::from_rgb8(0x5e, 0xc6, 0xff));
     let tabs = tab_bar(Codex::ALL.iter().map(|c| (*c, Some(c.glyph()), t(tab_label(*c)))).collect(), state.tab, Message::Tab);
-    let content: Element<'a, Message> = container(column![tabs, body(state, accent)].spacing(SURFACE_GAP)).padding(VIEW_PADDING).width(Length::Fill).height(Length::Fill).into();
+    let content: Element<'a, Message> = container(column![tabs, body(state, shared, accent)].spacing(SURFACE_GAP)).padding(VIEW_PADDING).width(Length::Fill).height(Length::Fill).into();
     let c = state.tab;
     match (state.detail, state.rows(c)) {
         (Some(i), Some(rows)) if (i as usize) < rows.len() => {
@@ -655,12 +660,19 @@ pub fn view<'a>(state: &'a State, shared: &'a Shared) -> Element<'a, Message> {
     }
 }
 
-fn body<'a>(state: &'a State, accent: Color) -> El<'a, Message> {
+fn body<'a>(state: &'a State, shared: &'a Shared, accent: Color) -> El<'a, Message> {
     let c = state.tab;
     let slot = state.slot(c.data());
     let v = state.view_of(c);
     let mut col = Column::new().spacing(S3).width(Length::Fill).height(Length::Fill);
     col = col.push(toolbar(state));
+    if c == Codex::Allies && shared.settings.pref(ALLIES_HINT).and_then(Value::as_str) != Some("dismissed") {
+        col = col.push(
+            row![label(t("common.shortcuts_ctrl_cmd_f_focus_search_arrow_14b197")).width(Length::Fill), icon_button(Icon::Close, t("common.hide_this_tip"), Some(Message::DismissHint))]
+                .spacing(S2)
+                .align_y(Alignment::Center),
+        );
+    }
     col = col.push(row![icon(Icon::Warning, 14.0, WARNING), label(t("common.extracted_data_is_inferred_from_game_pre_bddd97")).color(WARNING)].spacing(S2).align_y(Alignment::Center));
     let error = slot.error.as_deref().unwrap_or("");
     if error.contains(PREFAB_MISSING) {

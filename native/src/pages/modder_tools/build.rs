@@ -417,6 +417,11 @@ pub fn source_changed(state: &mut State, common: &Common, dir: &str) -> Task<Pag
     Task::none()
 }
 
+/// Escape in a path box puts back the saved path, as the web's `@keydown.esc`.
+pub fn escape(state: &mut State) {
+    state.draft = None;
+}
+
 pub fn hovered(state: &mut State, over: bool) {
     state.drop_active = over;
 }
@@ -487,13 +492,13 @@ pub fn update(state: &mut State, common: &mut Common, message: Message, cx: &mut
             if state.mode == mode {
                 return Task::none();
             }
+            let commit = state.commit_draft(common, cx);
             state.mode = mode;
             state.clashes.clear();
-            state.draft = None;
             state.offset = 0.0;
             state.persist(cx);
             let scan = state.scan(common, false);
-            return Task::batch([state.watcher(true), scan, state.touch()]);
+            return Task::batch([commit, state.watcher(true), scan, state.touch()]);
         }
         Message::GameTypesOnly(on) => {
             state.game_types_only = on;
@@ -692,6 +697,13 @@ pub fn update(state: &mut State, common: &mut Common, message: Message, cx: &mut
         Message::ToggleClashes => state.clashes_open = !state.clashes_open,
         Message::ToggleConflicts => state.conflicts_open = !state.conflicts_open,
         Message::Build => {
+            if state.draft.is_some() {
+                let commit = state.commit_draft(common, cx);
+                if state.mode == Mode::Folder {
+                    return commit.chain(Task::done(wrap(Message::Build)));
+                }
+                return Task::batch([commit, Task::done(wrap(Message::Build))]);
+            }
             state.validate = true;
             let title = state.f.title.trim().to_string();
             let notes = state.notes.value().trim().to_string();
@@ -979,7 +991,9 @@ fn source_section<'a>(state: &'a State, common: &'a Common) -> El<'a, Page> {
     let (controls, hint): (El<'a, Page>, El<'a, Page>) = match state.mode {
         Mode::Folder => {
             let controls = row![
-                readout(&t("modder_tools.pick_a_folder_with_your_mod_files"), &state.dir, state.invalid("source")),
+                iced::widget::mouse_area(readout(&t("modder_tools.pick_a_folder_with_your_mod_files"), &state.dir, state.invalid("source")))
+                    .on_press(wrap(Message::PickDir))
+                    .interaction(iced::mouse::Interaction::Pointer),
                 button(Kind::Primary, Some(Icon::FolderOpen), t("common.browse"), Some(wrap(Message::PickDir))),
                 icon_button(Icon::External, t("modder_tools.open_source_folder"), (!state.dir.is_empty()).then(|| wrap(Message::Open(state.dir.clone())))),
                 icon_button(Icon::RotateLeft, t("modder_tools.rescan_folder"), (!state.dir.is_empty() && !state.scanning).then(|| wrap(Message::Rescan))),

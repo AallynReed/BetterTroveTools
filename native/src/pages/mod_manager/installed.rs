@@ -137,6 +137,7 @@ pub enum Msg {
     Prev,
     Next,
     Scrolled(Scroll),
+    DismissHint,
     Reload,
     Rescan,
     CheckUpdates,
@@ -379,19 +380,32 @@ fn request_update(st: &State, x: &InstalledMod) -> Task<Result<(), String>> {
 
 /// The mods folder changed under us: reload after it settles, never over our own writes.
 const SEARCH_ID: &str = "mod-manager-search";
+const RENAME_INPUT: &str = "mod-manager-profile-rename";
+const HINT_KEY: &str = "hint_mod_manager_search_shortcuts_v1";
 
-/// My Mods' keys, as `onKeyDown` in mod_manager/index.js: Ctrl+F focuses the search, Up and
+/// My Mods' keys, as `onKeyDown` in mod_manager/index.js: Ctrl+F or / focuses the search, Up and
 /// Down in the search step through results, and in select mode Ctrl+A selects every shown
 /// card and Escape leaves select mode.
 fn key(page: &mut Page, event: &Event, cx: &mut Cx) -> Task<Message> {
     use iced::keyboard::key::Named;
-    if page.tab != super::Tab::Installed || page.preview.is_some() {
+    let find = match event.key_char() {
+        Some(('f', mods, _)) => mods.command(),
+        Some(('/', _, typing)) => !typing,
+        _ => false,
+    };
+    if page.preview.is_some() {
         return Task::none();
+    }
+    if page.tab != super::Tab::Installed {
+        let browsing = matches!(page.tab, super::Tab::Hub | super::Tab::Modpacks | super::Tab::Trovesaurus);
+        return if find && browsing { focus_field(super::browse::SEARCH_ID) } else { Task::none() };
     }
     let st = &page.installed;
     let selecting = st.select_mode && st.picker.is_none() && st.import.is_none();
     let msg = match (event.key_char(), event.key_named()) {
-        (Some(('f', mods, _)), _) if mods.command() => Msg::FocusSearch,
+        (_, Some((Named::Escape, _, _))) if st.share.is_some() => Msg::ShareClose,
+        (_, Some((Named::Escape, _, _))) if st.import.is_some() => Msg::ImportClose,
+        _ if find => Msg::FocusSearch,
         (Some(('a', mods, false)), _) if mods.command() && selecting => Msg::SelectAll,
         (_, Some((Named::Escape, _, false))) if selecting => Msg::SelectMode,
         (_, Some((Named::ArrowDown, _, true))) => Msg::Next,
@@ -770,6 +784,7 @@ fn handle(page: &mut Page, msg: Msg, cx: &mut Cx) -> Task<Message> {
             return task;
         }
         Msg::Scrolled(at) => page.installed.at = at,
+        Msg::DismissHint => cx.set_pref(HINT_KEY, serde_json::json!("dismissed")),
         Msg::Reload => return load(page, cx, false),
         Msg::Rescan => return super::api::detected_games().map(Message::Games),
         Msg::CheckUpdates => {
@@ -1063,6 +1078,7 @@ fn handle(page: &mut Page, msg: Msg, cx: &mut Cx) -> Task<Message> {
             if x.workshop {
                 items.push(MenuItem::new(t("mod_manager.unsubscribe"), m(Msg::Unsubscribe(p()))).icon(Icon::Close).danger());
             }
+            items.push(MenuItem::separator());
             items.push(MenuItem::new(t("native.mod_manager.menu_copy_name"), Message::Copy(x.name.clone())).icon(Icon::Copy));
             cx.menu(items);
         }
@@ -1373,6 +1389,7 @@ fn handle(page: &mut Page, msg: Msg, cx: &mut Cx) -> Task<Message> {
         Msg::RenameOpen => {
             if let Some(p) = selected_profile(&page.installed) {
                 page.installed.rename = Some((p.id.clone(), p.name.clone(), false));
+                return focus_field(RENAME_INPUT);
             }
         }
         Msg::RenameInput(v) => {
@@ -1609,6 +1626,13 @@ pub fn view<'a>(page: &'a Page, shared: &'a Shared) -> Element<'a, Message> {
     .spacing(CONTROL_GAP)
     .align_y(Alignment::Center);
     col = col.push(search);
+    if shared.settings.pref(HINT_KEY).and_then(Value::as_str) != Some("dismissed") {
+        col = col.push(
+            row![label(t("common.shortcuts_ctrl_cmd_f_focus_search_arrow_14b197")).width(Length::Fill), icon_button(Icon::Close, t("common.hide_this_tip"), Some(m(Msg::DismissHint)))]
+                .spacing(S2)
+                .align_y(Alignment::Center),
+        );
+    }
     if st.select_mode {
         col = col.push(bulk_bar(st));
     }
@@ -1936,7 +1960,7 @@ pub fn overlays<'a>(page: &'a Page, base: Element<'a, Message>) -> Element<'a, M
         base = modal(base, dialog(t("mod_manager.paste_share_code"), None, content, actions, m(Msg::ImportClose), 560.0), m(Msg::ImportClose));
     }
     if let Some((_, value, busy)) = &st.rename {
-        let input = field(&t("profiles.name_placeholder"), value, Some(|v| m(Msg::RenameInput(v)))).on_submit(m(Msg::RenameSave)).width(Length::Fill);
+        let input = field(&t("profiles.name_placeholder"), value, Some(|v| m(Msg::RenameInput(v)))).id(RENAME_INPUT).on_submit(m(Msg::RenameSave)).width(Length::Fill);
         let ok = !value.trim().is_empty() && !busy;
         let actions = vec![
             btn(Kind::Secondary, None, t("common.cancel"), None, Some(m(Msg::RenameClose))),

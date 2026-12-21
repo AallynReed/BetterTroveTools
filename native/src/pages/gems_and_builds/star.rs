@@ -94,6 +94,7 @@ pub enum Msg {
     Templates(Result<Vec<(String, String)>, String>),
     Hit(Hit),
     Menu(Hit),
+    Double(Hit),
     Hover(Option<usize>, iced::Point),
     Zoom(ZoomKind),
     SelectAll,
@@ -295,6 +296,12 @@ pub fn update(state: &mut State, msg: Msg, cx: &mut Cx) -> Task<Msg> {
                 }
             }
         }
+        Msg::Double(Hit::Anchor) => return update(state, Msg::SelectAll, cx),
+        Msg::Double(Hit::Node(i)) => {
+            if state.chart.as_ref().is_some_and(|c| c.nodes[i].kind == NodeKind::Root) {
+                return update(state, Msg::SelectConstellation(i), cx);
+            }
+        }
         Msg::Menu(Hit::Anchor) => {
             let mut items = vec![MenuItem::new(t("native.gems.clear_all_nodes"), wrap(Msg::Hit(Hit::Anchor))).icon(Icon::Close)];
             if state.cheat {
@@ -321,6 +328,7 @@ pub fn update(state: &mut State, msg: Msg, cx: &mut Cx) -> Task<Msg> {
                 let on = state.sel.has(i);
                 items.push(MenuItem::new(t(if on { "native.gems.deselect_node" } else { "native.gems.select_node" }), wrap(Msg::Toggle(i))).icon(if on { Icon::Close } else { Icon::Plus }));
             }
+            items.push(MenuItem::separator());
             items.push(MenuItem::new(t("native.gems.copy_name"), wrap(Msg::CopyName(i))).icon(Icon::Copy));
             cx.menu(items);
         }
@@ -556,6 +564,7 @@ fn chart_panel(state: &State) -> El<'_, Msg> {
                 revision: state.revision,
                 on_click: Msg::Hit,
                 on_menu: Msg::Menu,
+                on_double: Msg::Double,
                 on_hover: Msg::Hover,
             },
             0.5,

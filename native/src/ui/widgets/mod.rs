@@ -192,6 +192,12 @@ pub fn icon_button<'a, M: Clone + 'a>(glyph: Icon, name: String, on_press: Optio
     tip(b, name)
 }
 
+/// A taller secondary button: an icon in its own colour beside a caption and a muted second line.
+pub fn tile_button<'a, M: Clone + 'a>(glyph: Icon, glyph_color: Color, caption: String, detail: String, on_press: Option<M>) -> El<'a, M> {
+    let content = row![icon(glyph, 22.0, glyph_color), column![body(caption).font(super::theme::weight(Weight::Semibold)), label(detail)].spacing(2)].spacing(S3).align_y(Alignment::Center);
+    ibutton(content).padding([S3, S4]).on_press_maybe(on_press).style(|theme, status| button_style(Kind::Secondary, theme, status)).into()
+}
+
 pub fn themed_icon<'a, M: 'a>(i: Icon, size: f32, color: impl Fn(&Theme) -> Color + 'a) -> El<'a, M> {
     svg(i.handle()).width(size).height(size).style(move |theme, _| svg::Style { color: Some(color(theme)) }).into()
 }
@@ -354,17 +360,25 @@ pub struct TabEntry<T> {
     pub icon: Option<Icon>,
     pub caption: String,
     pub beta: bool,
+    pub tip: Option<String>,
+}
+
+impl<T> TabEntry<T> {
+    pub fn tip(mut self, tip: String) -> Self {
+        self.tip = Some(tip);
+        self
+    }
 }
 
 impl<T> From<(T, Option<Icon>, String)> for TabEntry<T> {
     fn from((value, icon, caption): (T, Option<Icon>, String)) -> Self {
-        TabEntry { value, icon, caption, beta: false }
+        TabEntry { value, icon, caption, beta: false, tip: None }
     }
 }
 
 impl<T> From<(T, Option<Icon>, String, bool)> for TabEntry<T> {
     fn from((value, icon, caption, beta): (T, Option<Icon>, String, bool)) -> Self {
-        TabEntry { value, icon, caption, beta }
+        TabEntry { value, icon, caption, beta, tip: None }
     }
 }
 
@@ -372,7 +386,7 @@ impl<T> From<(T, Option<Icon>, String, bool)> for TabEntry<T> {
 pub fn segmented<'a, T: Copy + PartialEq + 'a, M: Clone + 'a, E: Into<TabEntry<T>>>(options: Vec<E>, current: T, f: impl Fn(T) -> M + 'a) -> El<'a, M> {
     let mut r = row![].spacing(S2);
     for entry in options {
-        let TabEntry { value, icon: glyph, caption, beta } = entry.into();
+        let TabEntry { value, icon: glyph, caption, beta, tip: hint } = entry.into();
         let on = value == current;
         let mut content = row![].spacing(S2).align_y(Alignment::Center);
         if let Some(g) = glyph {
@@ -382,8 +396,7 @@ pub fn segmented<'a, T: Copy + PartialEq + 'a, M: Clone + 'a, E: Into<TabEntry<T
         if beta {
             content = content.push(beta_pill());
         }
-        r = r.push(
-            ibutton(container(content).height(Length::Fill).align_y(Alignment::Center))
+        let b = ibutton(container(content).height(Length::Fill).align_y(Alignment::Center))
                 .height(CONTROL_HEIGHT)
                 .padding([0, 14])
                 .on_press(f(value))
@@ -397,8 +410,11 @@ pub fn segmented<'a, T: Copy + PartialEq + 'a, M: Clone + 'a, E: Into<TabEntry<T
                         shadow: Shadow::default(),
                         snap: true,
                     }
-                }),
-        );
+                });
+        r = r.push(match hint {
+            Some(h) => tip(b, h),
+            None => b.into(),
+        });
     }
     r.into()
 }

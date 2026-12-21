@@ -315,6 +315,7 @@ pub enum Message {
     DeleteVariant,
     ConfirmDeleteVariant,
     VariantDone(bool, R<Value>),
+    VariantDeleted(R<Value>),
     Move(usize, bool),
     RemoveEntry(usize),
     Lock(usize, bool),
@@ -665,24 +666,23 @@ pub fn update(state: &mut State, message: Message, cx: &mut Cx) -> Task<Page> {
         Message::ConfirmDeleteVariant => {
             let mut args = state.target_args();
             args.push(json!(state.variant));
-            state.variant.clear();
-            return state.call("site_modpack_variant_delete", args, |r| match r {
-                Ok(d) => Message::VariantDone(false, Ok(json!({ "__deleted": true, "detail": d }))),
-                Err(e) => Message::VariantDone(false, Err(e)),
-            });
+            return state.call("site_modpack_variant_delete", args, Message::VariantDeleted);
         }
+        Message::VariantDeleted(r) => match r {
+            Ok(d) => {
+                state.variant.clear();
+                state.apply(&d);
+                cx.toast(t("manage.deleted"));
+            }
+            Err(e) => problem(cx, e, "manage.delete_failed"),
+        },
         Message::VariantDone(close, r) => match r {
             Ok(d) => {
                 if close {
                     state.variant_edit = None;
                 }
-                if b(&d, "__deleted") {
-                    state.apply(&d["detail"]);
-                    cx.toast(t("manage.deleted"));
-                } else {
-                    state.apply(&d);
-                    cx.toast(t("manage.saved"));
-                }
+                state.apply(&d);
+                cx.toast(t("manage.saved"));
             }
             Err(e) => problem(cx, e, "manage.save_failed"),
         },
@@ -849,9 +849,9 @@ fn list_view(state: &State) -> El<'_, Page> {
             ]
             .spacing(S2)
             .align_y(Alignment::Center);
-            col = col.push(card(
-                row![thumb(&it.banner, if mods { Icon::Cubes } else { Icon::List }, 96.0, 64.0), column![top, label(summary), label(stats)].spacing(S1).width(Length::Fill), acts].spacing(S4).align_y(Alignment::Center),
-            ));
+            let open = m(Message::Edit(it.handle.clone(), it.slug.clone(), it.title.clone()));
+            let content = card(row![thumb(&it.banner, if mods { Icon::Cubes } else { Icon::List }, 96.0, 64.0), column![top, label(summary), label(stats)].spacing(S1).width(Length::Fill), acts].spacing(S4).align_y(Alignment::Center));
+            col = col.push(iced::widget::mouse_area(content).on_press(open).interaction(iced::mouse::Interaction::Pointer));
         }
     }
     col.into()

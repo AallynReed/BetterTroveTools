@@ -104,18 +104,23 @@ pub struct Language {
     pub percent: i64,
 }
 
-/// The shipped languages with their own names and how complete each is, read once.
+/// The shipped languages with their own names and how complete each is, read once. Same
+/// figures and order as core's `get_available_languages`: English first at 100%, then by name.
 pub fn languages() -> &'static [Language] {
     static ALL: OnceLock<Vec<Language>> = OnceLock::new();
     ALL.get_or_init(|| {
-        CODES
+        let mut all: Vec<Language> = CODES
             .iter()
             .map(|code| {
                 let v: Value = web_file(code).and_then(|t| serde_json::from_str(t).ok()).unwrap_or_default();
-                let name = v.pointer("/meta/name").and_then(Value::as_str).unwrap_or(code).to_string();
-                Language { code, name, percent: btt_core::app::completion(&v) }
+                let named = |p: &str| v.pointer(p).and_then(Value::as_str).filter(|s| !s.is_empty());
+                let name = named("/meta/name").or_else(|| named("/language_name")).unwrap_or(code).to_string();
+                let percent = if *code == "en_US" { 100 } else { btt_core::app::completion(&v) };
+                Language { code, name, percent }
             })
-            .collect()
+            .collect();
+        all.sort_by(|a, b| (a.code != "en_US", &a.name).cmp(&(b.code != "en_US", &b.name)));
+        all
     })
 }
 
@@ -319,5 +324,17 @@ mod tests {
         assert_eq!(plural_category("ru_RU", 11), "many");
         assert_eq!(plural_category("ja_JP", 1), "other");
         assert_eq!(interpolate("Version {version}", &[("version", "1.2")]), "Version 1.2");
+    }
+
+    #[test]
+    fn languages_match_core() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../web/assets/locale");
+        let core: Vec<(String, String, i64)> = btt_core::app::available_languages(&dir)
+            .iter()
+            .map(|l| (l["code"].as_str().unwrap_or_default().to_string(), l["name"].as_str().unwrap_or_default().to_string(), l["percent"].as_i64().unwrap_or(-1)))
+            .collect();
+        let ours: Vec<(String, String, i64)> = languages().iter().map(|l| (l.code.to_string(), l.name.clone(), l.percent)).collect();
+        assert_eq!(ours, core);
+        assert_eq!(ours[0].2, 100);
     }
 }

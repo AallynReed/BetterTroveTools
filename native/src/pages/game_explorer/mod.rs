@@ -862,12 +862,13 @@ pub fn view<'a>(state: &'a State, shared: &'a Shared) -> Element<'a, Message> {
     }
 }
 
-/// Ctrl+F focuses the tree search; arrows step through its matches; Escape closes Add.
+/// Ctrl+F or / focuses the tree search; arrows step through its matches; Escape closes Add.
 fn key(state: &mut State, event: &Event, cx: &mut Cx) -> Task<Message> {
     use iced::keyboard::key::Named;
     let (explorer_tab, searching, adding) = (state.tab == Tab::Explorer, !state.matches().is_empty(), state.adding.is_some());
     let message = match (event.key_char(), event.key_named()) {
         (Some(('f', mods, _)), _) if mods.command() && explorer_tab && !adding => Message::FocusSearch,
+        (Some(('/', _, false)), _) if explorer_tab && !adding => Message::FocusSearch,
         (_, Some((Named::ArrowDown, _, _))) if explorer_tab && searching && !adding => Message::NextMatch,
         (_, Some((Named::ArrowUp, _, _))) if explorer_tab && searching && !adding => Message::PrevMatch,
         (_, Some((Named::Escape, _, _))) if adding => Message::AddClose,

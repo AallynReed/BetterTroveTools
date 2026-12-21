@@ -163,12 +163,18 @@ pub struct MenuItem {
     pub icon: Option<Icon>,
     pub danger: bool,
     pub message: Option<Message>,
+    /// A hairline between groups; it has no label and cannot be picked.
+    pub separator: bool,
 }
 
 #[allow(dead_code)]
 impl MenuItem {
     pub fn new(label: String, message: impl Into<Message>) -> Self {
-        MenuItem { label, icon: None, danger: false, message: Some(message.into()) }
+        MenuItem { label, icon: None, danger: false, message: Some(message.into()), separator: false }
+    }
+
+    pub fn separator() -> Self {
+        MenuItem { label: String::new(), icon: None, danger: false, message: None, separator: true }
     }
 
     pub fn icon(mut self, icon: Icon) -> Self {
@@ -231,6 +237,14 @@ impl Confirm {
     }
 }
 
+/// The one button a toast may carry; pressing it sends `message` back to the page.
+#[derive(Debug, Clone)]
+pub struct ToastButton {
+    pub caption: String,
+    pub icon: Option<Icon>,
+    pub message: Message,
+}
+
 /// What a page asks of the shell. Prefer the helpers on [`Cx`].
 #[allow(dead_code)]
 #[derive(Debug, Clone)]
@@ -242,7 +256,7 @@ pub enum Action {
     Restart,
     Copy(String),
     OpenUrl(String),
-    Toast { text: String, tone: Tone, undo: Option<Message> },
+    Toast { text: String, tone: Tone, button: Option<ToastButton> },
     /// A menu at the pointer.
     Menu(Vec<MenuItem>),
     Confirm(Confirm),
@@ -293,16 +307,23 @@ impl<'a> Cx<'a> {
     }
 
     pub fn toast(&mut self, text: String) {
-        self.act(Action::Toast { text, tone: Tone::Success, undo: None });
+        self.act(Action::Toast { text, tone: Tone::Success, button: None });
     }
 
     pub fn toast_problem(&mut self, text: String) {
-        self.act(Action::Toast { text, tone: Tone::Problem, undo: None });
+        self.act(Action::Toast { text, tone: Tone::Problem, button: None });
     }
 
     /// A toast with an Undo button that sends `undo` back to the page.
     pub fn toast_undo(&mut self, text: String, undo: impl Into<Message>) {
-        self.act(Action::Toast { text, tone: Tone::Info, undo: Some(undo.into()) });
+        let button = ToastButton { caption: crate::i18n::t("native.undo"), icon: Some(Icon::RotateLeft), message: undo.into() };
+        self.act(Action::Toast { text, tone: Tone::Info, button: Some(button) });
+    }
+
+    /// A success toast with one button, such as Open Folder after an export.
+    pub fn toast_action(&mut self, text: String, caption: String, icon: Option<Icon>, message: impl Into<Message>) {
+        let button = ToastButton { caption, icon, message: message.into() };
+        self.act(Action::Toast { text, tone: Tone::Success, button: Some(button) });
     }
 
     /// Copies to the clipboard and says so.

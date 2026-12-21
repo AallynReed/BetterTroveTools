@@ -157,6 +157,8 @@ pub struct Buff {
     #[serde(default)]
     pub icon: Option<String>,
     #[serde(default)]
+    pub banner: Option<String>,
+    #[serde(default)]
     pub weekday: String,
     #[serde(default)]
     pub buffs: Vec<String>,

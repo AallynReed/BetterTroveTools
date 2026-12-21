@@ -21,6 +21,7 @@ use crate::ui::theme::*;
 use crate::ui::widgets::*;
 
 const HUB_BASE: &str = "https://trove.aallyn.net/mods";
+pub const SEARCH_ID: &str = "mod-browse-search";
 const PROMO: &str = "promo_mods_hub_from_trovesaurus_v1";
 const CELL: Size = Size { width: 240.0, height: 340.0 };
 const GAP: f32 = 12.0;
@@ -717,10 +718,14 @@ pub fn update(page: &mut Page, s: Source, msg: Msg, cx: &mut Cx) -> Task<Message
                     if !c.installed || c.needs_update {
                         let caption = if c.needs_update { "native.mod_manager.menu_update_mod" } else { "native.mod_manager.menu_install_mod" };
                         items.push(MenuItem::new(t(caption), m(s, Msg::Install(k()))).icon(if c.needs_update { Icon::RotateLeft } else { Icon::Plus }));
+                        if s == Source::Trovesaurus {
+                            items.push(MenuItem::separator());
+                        }
                     }
                     if s == Source::Hub {
                         let caption = if c.installed { "native.mod_manager.menu_switch_variant" } else { "native.mod_manager.menu_choose_variant" };
                         items.push(MenuItem::new(t(caption), m(s, Msg::Variants(k(), true))).icon(Icon::Cubes));
+                        items.push(MenuItem::separator());
                         items.push(MenuItem::new(t("native.mod_manager.menu_view_hub"), m(s, Msg::Open(c.page_url.clone()))).icon(Icon::External));
                     } else {
                         items.push(MenuItem::new(t("common.view_on_trovesaurus"), m(s, Msg::Open(ts_url(c)))).icon(Icon::External));
@@ -733,6 +738,7 @@ pub fn update(page: &mut Page, s: Source, msg: Msg, cx: &mut Cx) -> Task<Message
                         items.push(MenuItem::new(t("native.mod_manager.menu_choose_variant"), m(s, Msg::Variants(k(), true))).icon(Icon::Cubes));
                     }
                     items.push(MenuItem::new(t("profiles.save_as_profile"), m(s, Msg::Name(k()))).icon(Icon::Star));
+                    items.push(MenuItem::separator());
                     items.push(MenuItem::new(t("native.mod_manager.menu_view_packs"), m(s, Msg::Open(c.page_url.clone()))).icon(Icon::External));
                     items.push(MenuItem::new(t("native.mod_manager.menu_copy_pack_name"), Message::Copy(c.name.clone())).icon(Icon::Copy));
                 }
@@ -764,7 +770,7 @@ pub fn update(page: &mut Page, s: Source, msg: Msg, cx: &mut Cx) -> Task<Message
         Msg::Name(key) => {
             if let Some(c) = st.cards.iter().find(|c| c.key == key) {
                 st.naming = Some((key.clone(), c.name.clone(), false));
-                return iced::widget::operation::focus(NAME_INPUT);
+                return focus_field(NAME_INPUT);
             }
         }
         Msg::NameInput(v) => {
@@ -845,7 +851,7 @@ pub fn view<'a>(page: &'a Page, s: Source) -> Element<'a, Message> {
         Source::Modpacks => "modpacks.search_placeholder",
         Source::Trovesaurus => "common.search_by_name_author_or_id",
     });
-    let search = field(&placeholder, &st.query, Some(move |q| m(s, Msg::Query(q)))).on_submit(m(s, Msg::Search)).width(Length::Fill);
+    let search = field(&placeholder, &st.query, Some(move |q| m(s, Msg::Query(q)))).id(SEARCH_ID).on_submit(m(s, Msg::Search)).width(Length::Fill);
     let mut bar = row![search].spacing(CONTROL_GAP).align_y(Alignment::Center);
     if s != Source::Modpacks {
         bar = bar.push(pick(s.filters(&st.tags), &st.filter, Length::Fixed(180.0), move |c| m(s, Msg::Filter(c))));

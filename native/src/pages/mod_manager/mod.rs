@@ -349,7 +349,7 @@ pub fn view<'a>(state: &'a State, shared: &'a Shared) -> Element<'a, Message> {
     }
     tabs.push((Tab::Trovesaurus, Some(Icon::Book), t("mod_manager.trovesaurus")));
     if state.available(Tab::Steam) {
-        tabs.push((Tab::Steam, None, t("steam.tab")));
+        tabs.push((Tab::Steam, Some(Icon::Steam), t("steam.tab")));
     }
     let body: Element<'a, Message> = if !state.games_loaded {
         loading_state(t("mod_manager.searching_for_game_installs"))

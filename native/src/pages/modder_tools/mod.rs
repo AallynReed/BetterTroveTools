@@ -325,6 +325,7 @@ pub fn event(state: &mut State, event: &Event, cx: &mut Cx) -> Task<Message> {
         Event::FileHovered(_) => build::hovered(&mut state.build, true),
         Event::FilesHoveredLeft => build::hovered(&mut state.build, false),
         Event::FileDropped(path) => return build::dropped(&mut state.build, path.to_string_lossy().into_owned()),
+        Event::Key { key: iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape), .. } => build::escape(&mut state.build),
         _ => {}
     }
     Task::none()
@@ -343,22 +344,23 @@ pub fn open_tab(state: &mut State, tab: &str) {
 
 pub fn view<'a>(state: &'a State, _shared: &'a Shared) -> Element<'a, Message> {
     let c = &state.common;
+    let entry = |bar: Bar, glyph: Icon, caption: String| TabEntry::from((bar, Some(glyph), caption));
     let mut tabs = vec![
-        (Bar::Tab(Tab::Build), Some(Icon::Toolbox), t("modder_tools.build_tmod")),
-        (Bar::Tab(Tab::Extract), Some(Icon::FolderOpen), t("modder_tools.extract_tmod")),
-        (Bar::Tab(Tab::EditTmod), Some(Icon::Pen), t("modder_tools.edit_tmod")),
+        entry(Bar::Tab(Tab::Build), Icon::Toolbox, t("modder_tools.build_tmod")),
+        entry(Bar::Tab(Tab::Extract), Icon::FolderOpen, t("modder_tools.extract_tmod")),
+        entry(Bar::Tab(Tab::EditTmod), Icon::Pen, t("modder_tools.edit_tmod")),
     ];
     if c.signed_in {
-        tabs.push((Bar::Tab(Tab::ManageMods), Some(Icon::Cubes), t("manage.mods_tab")));
-        tabs.push((Bar::Tab(Tab::ManageModpacks), Some(Icon::List), t("manage.modpacks_tab")));
+        tabs.push(entry(Bar::Tab(Tab::ManageMods), Icon::Cubes, t("manage.mods_tab")));
+        tabs.push(entry(Bar::Tab(Tab::ManageModpacks), Icon::List, t("manage.modpacks_tab")));
     } else {
-        tabs.push((Bar::SignIn, Some(Icon::User), t("manage.signin_tab")));
+        tabs.push(entry(Bar::SignIn, Icon::User, t("manage.signin_tab")).tip(t("manage.signin_tab_hint")));
     }
     if c.steam_supported {
-        tabs.push((Bar::Tab(Tab::Steam), Some(Icon::Send), t("steam.tab")));
+        tabs.push(entry(Bar::Tab(Tab::Steam), Icon::Steam, t("steam.tab")));
     }
-    tabs.push((Bar::Tab(Tab::QbEditor), Some(Icon::Image), format!("{} ({})", t("modder_tools.blueprint_editor"), t("mods_hub.beta"))));
-    tabs.push((Bar::Tab(Tab::Software), Some(Icon::Gear), t("modder_tools.modding_software")));
+    tabs.push(TabEntry::from((Bar::Tab(Tab::QbEditor), Some(Icon::Image), t("modder_tools.blueprint_editor"), true)));
+    tabs.push(entry(Bar::Tab(Tab::Software), Icon::Gear, t("modder_tools.modding_software")).tip(t("modder_tools.tools_and_software_used_for_creating_tro_2664e8")));
     let bar = tab_bar(tabs, Bar::Tab(state.tab), Message::Bar);
 
     let content: Element<'a, Message> = match state.tab {

@@ -20,6 +20,8 @@ use api::{Attachment, Refusal};
 
 const MAX_FILES: usize = 4;
 const MAX_BYTES: u64 = 5 * 1024 * 1024;
+const MAX_MESSAGE: usize = 2000;
+const MAX_CONTACT: usize = 200;
 const CATEGORIES: [&str; 3] = ["general", "bug", "feature"];
 
 #[derive(Debug, Clone, PartialEq)]
@@ -32,7 +34,7 @@ enum Status {
 
 pub struct State {
     category: String,
-    message: text_editor::Content,
+    message: Area,
     contact: String,
     attachments: Vec<(Attachment, Handle)>,
     status: Status,
@@ -41,7 +43,7 @@ pub struct State {
 
 impl Default for State {
     fn default() -> Self {
-        State { category: CATEGORIES[0].into(), message: text_editor::Content::new(), contact: String::new(), attachments: Vec::new(), status: Status::None, hovering: false }
+        State { category: CATEGORIES[0].into(), message: Area::new(Some(MAX_MESSAGE)), contact: String::new(), attachments: Vec::new(), status: Status::None, hovering: false }
     }
 }
 
@@ -124,7 +126,7 @@ pub fn update(state: &mut State, message: Message, cx: &mut Cx) -> Task<Message>
     match message {
         Message::Category(c) => state.category = c.key,
         Message::Edit(action) => state.message.perform(action),
-        Message::Contact(c) => state.contact = c,
+        Message::Contact(c) => state.contact = c.chars().take(MAX_CONTACT).collect(),
         Message::Browse => {
             let dialog = btt_core::Dialog::new(&t("feedback.attachments_add_title")).filter(&t("feedback.attachments_label"), &["png", "jpg", "jpeg", "webp", "gif"]);
             return crate::core::blocking("feedback-browse", move || crate::host::file_dialog(dialog).pick_files().unwrap_or_default()).then(|r| match r {
@@ -162,7 +164,7 @@ pub fn update(state: &mut State, message: Message, cx: &mut Cx) -> Task<Message>
             }
         }
         Message::Submit => {
-            let message = state.message.text().trim().to_string();
+            let message = state.message.value().trim().to_string();
             let contact = state.contact.trim().to_string();
             let problem = match (message.chars().count(), contact.chars().count()) {
                 (n, _) if n < 5 => Some("feedback.error_too_short"),
@@ -181,7 +183,7 @@ pub fn update(state: &mut State, message: Message, cx: &mut Cx) -> Task<Message>
         }
         Message::Sent(Ok(())) => {
             state.status = Status::Sent;
-            state.message = text_editor::Content::new();
+            state.message = Area::new(Some(MAX_MESSAGE));
             state.contact.clear();
             state.attachments.clear();
             cx.toast(t("feedback.success"));
@@ -204,7 +206,7 @@ pub fn update(state: &mut State, message: Message, cx: &mut Cx) -> Task<Message>
 pub fn view<'a>(state: &'a State, _shared: &'a Shared) -> Element<'a, Message> {
     let choices: Vec<Choice> = CATEGORIES.iter().map(|c| Choice { key: (*c).into(), text: t(&format!("feedback.category_{c}")) }).collect();
     let current = choices.iter().find(|c| c.key == state.category).cloned();
-    let count = state.message.text().trim_end_matches('\n').chars().count();
+    let count = state.message.value().trim_end_matches('\n').chars().count();
     let sending = state.status == Status::Sending;
 
     let scope = container(column![body(t("feedback.scope_title")).font(weight(iced::font::Weight::Bold)), muted(t("feedback.scope_body"))].spacing(S1))
@@ -212,15 +214,7 @@ pub fn view<'a>(state: &'a State, _shared: &'a Shared) -> Element<'a, Message> {
         .width(Length::Fill)
         .style(|_| container::Style { background: Some(Background::Color(alpha(WARNING, 0.12))), border: border(alpha(WARNING, 0.35), RADIUS_CONTROL), ..Default::default() });
 
-    let editor = text_editor(&state.message)
-        .placeholder(t("feedback.message_placeholder"))
-        .on_action(Message::Edit)
-        .height(180)
-        .padding(S3)
-        .style(|theme, status| {
-            let focused = matches!(status, text_editor::Status::Focused { .. });
-            text_editor::Style { background: Background::Color(PAGE), border: border(if focused { accent(theme) } else { HAIRLINE }, RADIUS_CONTROL), placeholder: MUTED, value: INK, selection: alpha(accent(theme), 0.35) }
-        });
+    let editor = area(&state.message, t("feedback.message_placeholder"), 7, false, Message::Edit);
 
     let thumbs = state.attachments.iter().enumerate().map(|(i, (_, handle))| {
         let pic = container(iced::widget::image(handle.clone()).width(72).height(72).content_fit(iced::ContentFit::Cover)).style(|_| container::Style { border: border(HAIRLINE, RADIUS_CONTROL), ..Default::default() });
@@ -246,7 +240,7 @@ pub fn view<'a>(state: &'a State, _shared: &'a Shared) -> Element<'a, Message> {
         muted(t("feedback.intro")),
         scope,
         column![label(t("feedback.category_label")), select(choices, current, Message::Category)].spacing(S1),
-        column![row![label(t("feedback.message_label")).width(Length::Fill), label(format!("{count}/2000"))], editor].spacing(S1),
+        column![row![label(t("feedback.message_label")).width(Length::Fill), label(format!("{count}/{MAX_MESSAGE}"))], editor].spacing(S1),
         column![label(t("feedback.contact_label")), field(&t("feedback.contact_placeholder"), &state.contact, Some(Message::Contact)), muted(t("feedback.contact_hint"))].spacing(S1),
         attachments,
     ]

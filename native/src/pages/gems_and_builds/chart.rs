@@ -622,6 +622,7 @@ pub struct ChartScene<'a, M> {
     pub revision: u64,
     pub on_click: fn(Hit) -> M,
     pub on_menu: fn(Hit) -> M,
+    pub on_double: fn(Hit) -> M,
     pub on_hover: fn(Option<usize>, Point) -> M,
 }
 
@@ -722,6 +723,10 @@ impl<M> Scene<M> for ChartScene<'_, M> {
 
     fn right_click(&self, world: Point) -> Option<M> {
         self.chart.hit(world).map(self.on_menu)
+    }
+
+    fn double_click(&self, world: Point) -> Option<M> {
+        self.chart.hit(world).map(self.on_double)
     }
 
     fn target(&self, world: Point) -> Option<usize> {

@@ -3,7 +3,7 @@
 use iced::widget::{button as ibutton, center, column, container, mouse_area, opaque, row, stack, Column, Space};
 use iced::{Alignment, Background, Color, Length, Padding, Shadow, Theme, Vector};
 
-use super::{body, button, heading, icon, icon_button, label, themed_icon, El, Kind};
+use super::{body, button, divider, heading, icon, icon_button, label, themed_icon, El, Kind};
 use crate::i18n::t;
 use crate::ui::icons::Icon;
 use crate::ui::theme::*;
@@ -111,15 +111,15 @@ pub enum ToastTone {
 }
 
 /// One toast card. The shell stacks and times them; pages raise them through `Cx::toast`.
-pub fn toast_card<'a, M: Clone + 'a>(caption: String, tone: ToastTone, undo: Option<M>, on_close: M) -> El<'a, M> {
+pub fn toast_card<'a, M: Clone + 'a>(caption: String, tone: ToastTone, action: Option<(String, Option<Icon>, M)>, on_close: M) -> El<'a, M> {
     let (glyph, hue): (Icon, fn(&Theme) -> Color) = match tone {
         ToastTone::Info => (Icon::Info, accent),
         ToastTone::Success => (Icon::CircleCheck, |_| SUCCESS),
         ToastTone::Problem => (Icon::Warning, |_| DANGER_INK),
     };
     let mut r = row![themed_icon(glyph, 18.0, hue), body(caption).width(Length::Fill)].spacing(S3).align_y(Alignment::Center);
-    if let Some(m) = undo {
-        r = r.push(button(Kind::Secondary, Some(Icon::RotateLeft), t("native.undo"), Some(m)));
+    if let Some((text, glyph, m)) = action {
+        r = r.push(button(Kind::Secondary, glyph, text, Some(m)));
     }
     r = r.push(icon_button(Icon::Close, t("native.dismiss"), Some(on_close)));
     container(r)
@@ -135,12 +135,22 @@ pub struct MenuEntry<M> {
     pub icon: Option<Icon>,
     pub danger: bool,
     pub on_press: Option<M>,
+    pub separator: bool,
+}
+
+/// How tall a menu with these entries draws, so the shell can keep it inside the window.
+pub fn menu_height(separators: usize, items: usize) -> f32 {
+    items as f32 * 36.0 + separators as f32 * 9.0 + 8.0
 }
 
 /// The floating list a context menu shows. The shell places it at the pointer.
 pub fn menu_card<'a, M: Clone + 'a>(entries: Vec<MenuEntry<M>>) -> El<'a, M> {
     let mut col = Column::new().spacing(2);
     for e in entries {
+        if e.separator {
+            col = col.push(container(divider()).padding([3, 6]));
+            continue;
+        }
         let danger = e.danger;
         let disabled = e.on_press.is_none();
         let mut r = row![].spacing(S2).align_y(Alignment::Center);

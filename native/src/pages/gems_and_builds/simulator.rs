@@ -454,6 +454,7 @@ pub fn update(state: &mut State, msg: Msg, cx: &mut Cx) -> Task<Msg> {
             cx.menu(vec![
                 MenuItem::new(t("native.gems.select_gem"), wrap_msg(Msg::Select(p, i))).icon(Icon::Check),
                 MenuItem::new(t("native.gems.move_gem"), wrap_msg(Msg::Move(Some((p, i))))).icon(Icon::Sliders),
+                MenuItem::separator(),
                 MenuItem::new(t("gems.gem_simulator.trash_gem"), wrap_msg(Msg::TrashAt(p, i))).icon(Icon::Trash).danger(),
             ]);
         }

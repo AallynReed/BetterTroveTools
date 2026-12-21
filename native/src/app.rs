@@ -2,6 +2,8 @@
 //! and the layers over every page (toasts, menus, dialogs, the request log). Everything slow
 //! happens in core on worker threads; this only holds snapshots.
 
+mod clock;
+
 use std::time::Duration;
 
 use iced::widget::{column, container, mouse_area, opaque, row, stack, Column, Space};
@@ -18,15 +20,18 @@ use crate::ui::widgets::*;
 use crate::update;
 
 const DOCS_URL: &str = "https://trove.aallyn.net/documentation";
+const PALETTE_HINT: &str = "hint_command_palette_v1";
+const REQUESTS_HINT: &str = "hint_request_log_v1";
+const QUICK_OPEN_CARD: &str = "hint_command_palette_card_v1";
 const KEPT_REQUESTS: usize = 50;
 const TOAST_SECONDS: u64 = 4;
-const UNDO_SECONDS: u64 = 7;
+const BUTTON_SECONDS: u64 = 7;
 
 struct Toast {
     id: u64,
     text: String,
     tone: Tone,
-    undo: Option<pages::Message>,
+    button: Option<(String, Option<Icon>, Message)>,
 }
 
 pub struct App {
@@ -49,6 +54,8 @@ pub struct App {
     palette: Option<Palette>,
     clock: (String, String),
     update: update::State,
+    startup_link_asked: bool,
+    times: Option<clock::Times>,
 }
 
 #[derive(Debug, Clone)]
@@ -80,7 +87,7 @@ pub enum Message {
     Tick,
     ToastExpired(u64),
     ToastClosed(u64),
-    ToastUndo(u64),
+    ToastPress(u64),
     MenuPick(usize),
     CloseMenu,
     ConfirmYes,
@@ -91,6 +98,11 @@ pub enum Message {
     CopyUrl(String),
     Shot(window::Screenshot),
     Shut,
+    StartupLink(Result<Option<String>, String>),
+    TimesOpen(bool),
+    Times(clock::Msg),
+    Hints,
+    DismissQuickOpen,
 }
 
 pub fn run(name: String, settings: Settings) -> iced::Result {
@@ -132,6 +144,8 @@ impl App {
             palette: None,
             clock: server_time(),
             update: update::State::default(),
+            startup_link_asked: false,
+            times: None,
         };
         if let Some(tab) = tab {
             app.pages.open_tab(page, &tab);
@@ -164,7 +178,7 @@ impl App {
             subs.push(window::frames().map(|_| Message::Frame));
         }
         // The rail clock ticks once a second, and only while it is on screen.
-        if self.window.is_some() && !self.rail_narrow() {
+        if self.window.is_some() && (!self.rail_narrow() || self.times.is_some()) {
             subs.push(Subscription::run(seconds).map(|_| Message::Tick));
         }
         Subscription::batch(subs)
@@ -203,6 +217,7 @@ impl App {
         self.collapsed = true;
         self.menu = None;
         self.palette = None;
+        self.times = None;
         self.apply_tray();
         let (title, body) = (self.name.clone(), tf("native.still_running", &[("name", &self.name)]));
         // A freshly shown tray icon drops balloons sent before the shell registers it.
@@ -255,11 +270,11 @@ impl App {
         self.save(s)
     }
 
-    fn toast(&mut self, text: String, tone: Tone, undo: Option<pages::Message>) -> Task<Message> {
+    fn toast(&mut self, text: String, tone: Tone, button: Option<(String, Option<Icon>, Message)>) -> Task<Message> {
         self.next_toast += 1;
         let id = self.next_toast;
-        let seconds = if undo.is_some() { UNDO_SECONDS } else { TOAST_SECONDS };
-        self.toasts.push(Toast { id, text, tone, undo });
+        let seconds = if button.is_some() { BUTTON_SECONDS } else { TOAST_SECONDS };
+        self.toasts.push(Toast { id, text, tone, button });
         if self.toasts.len() > 4 {
             self.toasts.remove(0);
         }
@@ -290,7 +305,7 @@ impl App {
                     });
                     Task::none()
                 }
-                Action::Toast { text, tone, undo } => self.toast(text, tone, undo),
+                Action::Toast { text, tone, button } => self.toast(text, tone, button.map(|b| (b.caption, b.icon, Message::Page(b.message)))),
                 Action::Menu(items) => {
                     self.menu = Some((crate::ui::pointer::last().0, items));
                     Task::none()
@@ -377,6 +392,22 @@ impl App {
         Task::batch([seeded, self.update_effects(task, effects)])
     }
 
+    /// One first-run tip per launch, as main.js `maybeShowDiscoverabilityHints`: Quick Open first,
+    /// then the request log. Each is marked seen as it shows.
+    fn discoverability_hint(&mut self) -> Task<Message> {
+        let seen = |key: &str| self.shared.settings.pref(key).and_then(serde_json::Value::as_str) == Some("dismissed");
+        let (key, text, caption, message) = if !seen(PALETTE_HINT) {
+            (PALETTE_HINT, t("app.quick_open_is_available_from_the_sidebar_1dc9fd"), t("common.open"), Message::PaletteToggle)
+        } else if !seen(REQUESTS_HINT) {
+            (REQUESTS_HINT, t("app.the_requests_button_shows_every_external_035e62"), t("app.view"), Message::RequestLog(true))
+        } else {
+            return Task::none();
+        };
+        let mut s = self.shared.settings.clone();
+        s.set_pref(key, serde_json::json!("dismissed"));
+        Task::batch([self.save(s), self.toast(text, Tone::Info, Some((caption, None, message)))])
+    }
+
     fn update_page(&mut self, message: pages::Message) -> Task<Message> {
         let mut cx = Cx::new(&self.shared);
         let task = self.pages.update(message, &mut cx).map(Message::Page);
@@ -458,6 +489,10 @@ impl App {
             Message::WindowOpened(id) => {
                 host::set_ready();
                 let mut tasks = vec![window::run(id, native_handle).map(Message::WindowHandle), self.navigate(self.page)];
+                if !std::mem::replace(&mut self.startup_link_asked, true) {
+                    tasks.push(startup_link().map(Message::StartupLink));
+                    tasks.push(core::after(Duration::from_millis(900)).map(|_| Message::Hints));
+                }
                 if self.shared.renderer.is_none() {
                     tasks.push(iced::system::information().map(Message::Info));
                 }
@@ -502,6 +537,28 @@ impl App {
                 })
             }
             Message::Shut => self.quit(),
+            Message::Hints => self.discoverability_hint(),
+            Message::DismissQuickOpen => {
+                let mut s = self.shared.settings.clone();
+                s.set_pref(QUICK_OPEN_CARD, serde_json::json!("dismissed"));
+                self.save(s)
+            }
+            Message::TimesOpen(open) => {
+                self.times = open.then(clock::Times::new);
+                Task::none()
+            }
+            Message::Times(m) => match self.times.as_mut().and_then(|times| clock::update(times, m)) {
+                Some((copied, said)) => Task::batch([iced::clipboard::write(copied), self.toast(said, Tone::Success, None)]),
+                None => Task::none(),
+            },
+            Message::StartupLink(result) => match result {
+                Ok(Some(url)) => self.handle(Event::DeepLink(url)),
+                Ok(None) => Task::none(),
+                Err(e) => {
+                    crate::log::warn("app", format!("could not read the launch link: {e}"));
+                    Task::none()
+                }
+            },
             Message::Info(info) => {
                 self.shared.renderer = Some(crate::gpu::reported(&info.graphics_adapter, &info.graphics_backend));
                 Task::none()
@@ -554,7 +611,7 @@ impl App {
                 if self.update.ask.is_some() {
                     return self.run_update(update::Message::Cancel);
                 }
-                if self.menu.take().is_some() || self.palette.take().is_some() {
+                if self.menu.take().is_some() || self.palette.take().is_some() || self.times.take().is_some() {
                     return Task::none();
                 }
                 if self.confirm.is_some() {
@@ -574,7 +631,7 @@ impl App {
                         _ => Task::none(),
                     };
                 }
-                if self.confirm.is_some() || self.menu.is_some() || self.request_log || self.update.ask.is_some() || self.update.phase.is_some() {
+                if self.confirm.is_some() || self.menu.is_some() || self.request_log || self.times.is_some() || self.update.ask.is_some() || self.update.phase.is_some() {
                     return Task::none();
                 }
                 self.key_to_page(key, modifiers)
@@ -614,10 +671,10 @@ impl App {
                 self.toasts.retain(|t| t.id != id);
                 Task::none()
             }
-            Message::ToastUndo(id) => {
-                let undo = self.toasts.iter().position(|t| t.id == id).and_then(|i| self.toasts.remove(i).undo);
-                match undo {
-                    Some(m) => self.update_page(m),
+            Message::ToastPress(id) => {
+                let pressed = self.toasts.iter().position(|t| t.id == id).and_then(|i| self.toasts.remove(i).button);
+                match pressed {
+                    Some((_, _, m)) => self.update(m),
                     None => Task::none(),
                 }
             }
@@ -687,6 +744,12 @@ impl App {
         if self.request_log {
             base = modal(base, self.request_log_card(), Message::RequestLog(false));
         }
+        if let Some(times) = &self.times {
+            let tall = (crate::ui::pointer::last().1.height - 160.0).max(320.0);
+            let content = container(scroll(container(clock::view(times).map(Message::Times)).padding(iced::Padding::ZERO.right(S3))).height(Length::Shrink)).max_height(tall);
+            let card = dialog(t("app.global_times"), Some(Icon::Globe), content, vec![], Message::TimesOpen(false), 920.0);
+            base = modal(base, card, Message::TimesOpen(false));
+        }
         if let Some(c) = &self.confirm {
             let extra = c.extra.as_ref().map(|(caption, _)| (caption.clone(), Message::ConfirmExtra));
             base = ask_dialog(base, c.title.clone(), c.body.clone(), &c.items, c.confirm.clone(), c.danger, extra, Message::ConfirmYes, Message::ConfirmNo);
@@ -696,9 +759,10 @@ impl App {
             base = modal(base, p.view(hide_beta, Message::PaletteInput, Message::PaletteOpen), Message::PaletteToggle);
         }
         if let Some((at, items)) = &self.menu {
-            let entries = items.iter().enumerate().map(|(i, it)| MenuEntry { label: it.label.clone(), icon: it.icon, danger: it.danger, on_press: it.message.as_ref().map(|_| Message::MenuPick(i)) }).collect();
+            let entries = items.iter().enumerate().map(|(i, it)| MenuEntry { label: it.label.clone(), icon: it.icon, danger: it.danger, on_press: it.message.as_ref().map(|_| Message::MenuPick(i)), separator: it.separator }).collect();
             let size = crate::ui::pointer::last().1;
-            let height = items.len() as f32 * 36.0 + 8.0;
+            let separators = items.iter().filter(|it| it.separator).count();
+            let height = menu_height(separators, items.len() - separators);
             let x = at.x.min(size.width - 228.0).max(0.0);
             let y = if at.y + height > size.height { (at.y - height).max(0.0) } else { at.y };
             let catcher = mouse_area(Space::new().width(Length::Fill).height(Length::Fill)).on_press(Message::CloseMenu).on_right_press(Message::CloseMenu);
@@ -718,7 +782,8 @@ impl App {
                     Tone::Success => ToastTone::Success,
                     Tone::Problem => ToastTone::Problem,
                 };
-                toast_card(toast.text.clone(), tone, toast.undo.as_ref().map(|_| Message::ToastUndo(toast.id)), Message::ToastClosed(toast.id))
+                let button = toast.button.as_ref().map(|(caption, glyph, _)| (caption.clone(), *glyph, Message::ToastPress(toast.id)));
+                toast_card(toast.text.clone(), tone, button, Message::ToastClosed(toast.id))
             });
             let col = Column::with_children(cards).spacing(S2).align_x(Alignment::End);
             base = stack![base, container(col).padding(S4).align_right(Length::Fill).align_bottom(Length::Fill)].into();
@@ -819,8 +884,15 @@ impl App {
             let langs: Vec<Choice> = i18n::languages().iter().map(|l| Choice { key: l.code.to_string(), text: format!("{} ({}%)", l.name, l.percent) }).collect();
             let current = langs.iter().find(|c| c.key == self.shared.language).cloned();
             footer = footer.push(column![micro(t("app.language"), MUTED), select(langs, current, Message::RailLanguage)].spacing(S1));
-            let clock = card(column![micro(t("app.server_time"), MUTED), label(self.clock.0.clone()), text(self.clock.1.clone(), FS_HEADING, INK, iced::font::Weight::Bold)].spacing(2)).padding([S2, S3]);
+            let clock = column![micro(t("app.server_time"), MUTED), label(self.clock.0.clone()), text(self.clock.1.clone(), FS_HEADING, INK, iced::font::Weight::Bold), label(t("app.click_for_time_zones_and_converter"))].spacing(2);
+            let clock = iced::widget::button(clock).width(Length::Fill).padding([S2, S3]).on_press(Message::TimesOpen(true)).style(|theme, status| {
+                let hot = matches!(status, iced::widget::button::Status::Hovered | iced::widget::button::Status::Pressed);
+                iced::widget::button::Style { background: Some(Background::Color(PANEL)), text_color: INK, border: border(if hot { accent(theme) } else { HAIRLINE }, RADIUS_SURFACE), ..Default::default() }
+            });
             footer = footer.push(clock);
+            if self.shared.settings.pref(QUICK_OPEN_CARD).and_then(serde_json::Value::as_str) != Some("dismissed") {
+                footer = footer.push(quick_open_card());
+            }
         }
         if let Some(offer) = &self.update.offer {
             footer = footer.push(update_button(offer.version(), narrow, self.update.phase.is_none()));
@@ -834,6 +906,17 @@ impl App {
             .style(|_| container::Style { background: Some(Background::Color(PANEL)), ..Default::default() })
             .into()
     }
+}
+
+/// The rail's Quick Open tip: opens the command palette, and its cross hides it for good.
+fn quick_open_card<'a>() -> Element<'a, Message> {
+    let top = row![micro(t("app.quick_open"), MUTED), Space::new().width(Length::Fill), badge("Ctrl+K".into(), PillTone::Neutral), icon_button(Icon::Close, t("native.dismiss"), Some(Message::DismissQuickOpen))].spacing(S1).align_y(Alignment::Center);
+    let content = column![top, body(t("app.jump_to_any_tool")).font(theme::weight(iced::font::Weight::Semibold)), label(t("app.search_tools_switch_views_and_jump_into_ccb569"))].spacing(2);
+    iced::widget::button(content).width(Length::Fill).padding([S2, S3]).on_press(Message::PaletteToggle).style(|theme, status| {
+        let hot = matches!(status, iced::widget::button::Status::Hovered | iced::widget::button::Status::Pressed);
+        iced::widget::button::Style { background: Some(Background::Color(PANEL)), text_color: INK, border: border(if hot { accent(theme) } else { HAIRLINE }, RADIUS_SURFACE), ..Default::default() }
+    })
+    .into()
 }
 
 /// The rail's call to update, in warning ink as the web's pulsing button, without the pulse.
@@ -871,6 +954,11 @@ fn update_overlay<'a>(phase: update::Phase) -> Element<'a, Message> {
     opaque(iced::widget::center(card).style(|_| container::Style { background: Some(Background::Color(iced::Color::from_rgba(0.0, 0.0, 0.0, 0.7))), ..Default::default() }))
 }
 
+/// The `btt://` link this copy was launched with; later links arrive as `Event::DeepLink`.
+fn startup_link() -> Task<Result<Option<String>, String>> {
+    core::call("get_startup_url", vec![]).map(|r| r.map(|v| v.as_str().filter(|s| !s.is_empty()).map(String::from)))
+}
+
 fn at_point<'a>(content: Element<'a, Message>, x: f32, y: f32) -> Element<'a, Message> {
     at(content, x, y)
 }
@@ -878,8 +966,7 @@ fn at_point<'a>(content: Element<'a, Message>, x: f32, y: f32) -> Element<'a, Me
 /// Trove's server clock: UTC-11, as the web rail shows it. Day and month names are English:
 /// the web takes them from the browser's `Intl`, not from its locale files.
 fn server_time() -> (String, String) {
-    let trove = chrono::Utc::now() - chrono::Duration::hours(11);
-    (trove.format("%a, %b %-d").to_string(), trove.format("%H:%M:%S").to_string())
+    clock::trove_now()
 }
 
 /// One `()` at the top of every second, from a plain thread that stops with the subscription.

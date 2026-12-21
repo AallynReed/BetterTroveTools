@@ -4,6 +4,39 @@
     "note": "Strings only the native shell uses. Same shape as web/assets/locale; ids are looked up here first."
   },
   "strings": {
+    "native.about.contributions": "{login} ({count} contributions)",
+    "native.time.in_minutes": {
+      "one": "in {count} minute",
+      "other": "in {count} minutes"
+    },
+    "native.time.minutes_ago": {
+      "one": "{count} minute ago",
+      "other": "{count} minutes ago"
+    },
+    "native.time.in_hours": {
+      "one": "in {count} hour",
+      "other": "in {count} hours"
+    },
+    "native.time.hours_ago": {
+      "one": "{count} hour ago",
+      "other": "{count} hours ago"
+    },
+    "native.time.in_days": {
+      "one": "in {count} day",
+      "other": "in {count} days"
+    },
+    "native.time.days_ago": {
+      "one": "{count} day ago",
+      "other": "{count} days ago"
+    },
+    "native.time.in_months": {
+      "one": "in {count} month",
+      "other": "in {count} months"
+    },
+    "native.time.months_ago": {
+      "one": "{count} month ago",
+      "other": "{count} months ago"
+    },
     "native.gems.copy_build_layout": "Copy Build Layout",
     "native.gems.copy_coefficient": "Copy Coefficient",
     "native.gems.copy_all_stats": "Copy All Stats",

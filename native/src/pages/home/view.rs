@@ -12,7 +12,7 @@ use super::{BuffKind, Carousel, Feed, ListModal, Media, Message, Overlay, Platfo
 use crate::i18n::{t, tf};
 use crate::pages::Shared;
 use crate::ui::icons::Icon;
-use crate::ui::images::{image, image_fit, Src};
+use crate::ui::images::{self, image, image_fit, Src};
 use crate::ui::theme::*;
 use crate::ui::widgets::*;
 
@@ -145,7 +145,14 @@ fn horizontal<'a>(id: &'static str, content: impl Into<El<'a>>) -> El<'a> {
 }
 
 fn carousel<'a>(which: Carousel, id: &'static str, cards: Vec<El<'a>>, step: f32) -> El<'a> {
-    let strip = horizontal(id, Row::with_children(cards).spacing(S3));
+    // A plain wheel turn moves the strip sideways instead of scrolling the page, as on the web.
+    let strip = iced::widget::mouse_area(horizontal(id, Row::with_children(cards).spacing(S3))).on_scroll(move |delta| {
+        let by = match delta {
+            iced::mouse::ScrollDelta::Lines { x, y } => -(if y != 0.0 { y } else { x }) * 60.0,
+            iced::mouse::ScrollDelta::Pixels { x, y } => -(if y != 0.0 { y } else { x }),
+        };
+        Message::Step(which, by)
+    });
     row![
         small(icon(Icon::ChevronLeft, 18.0, MUTED), Some(Message::Step(which, -step)), String::new()),
         strip,
@@ -582,6 +589,15 @@ fn buff_card<'a>(b: &'a super::api::Buff, daily: bool) -> El<'a> {
         head = head.push(image(&Src::Remote(u.clone()), 24.0, 24.0));
     }
     head = head.push(bold(format!("{} {title_text}", b.emoji).trim().to_string()));
+    let head: El<'a> = match b.banner.as_ref().filter(|u| !u.is_empty()).map(|u| images::look(&Src::Remote(u.clone()))) {
+        Some(images::Look::Ready(h)) => {
+            let shade = iced::gradient::Linear::new(iced::Degrees(90.0)).add_stop(0.0, Color::from_rgba(0.0, 0.0, 0.0, 0.9)).add_stop(0.2, Color::from_rgba(0.0, 0.0, 0.0, 0.9)).add_stop(1.0, Color::from_rgba(0.0, 0.0, 0.0, 0.1));
+            let shade = container(Space::new()).width(Length::Fill).height(Length::Fill).style(move |_| container::Style { background: Some(Background::Gradient(shade.into())), ..Default::default() });
+            let art = iced::widget::image(h).width(Length::Fill).height(Length::Fill).content_fit(iced::ContentFit::Cover);
+            container(stack![art, shade, container(head).padding([S2, S3]).height(Length::Fill).align_y(Alignment::Center)]).height(42).clip(true).into()
+        }
+        _ => head.into(),
+    };
     let list = |items: &[String]| Column::with_children(items.iter().map(|s| label(format!("- {}", t(s))).color(INK).into())).spacing(2);
     let content: El<'a> = if daily {
         let normal = b.normal_buffs.as_deref().unwrap_or(&b.buffs);
