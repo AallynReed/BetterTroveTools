@@ -24,7 +24,7 @@ pub fn commands() -> Vec<Cmd> {
 const FONTS: [&str; 7] = ["system", "product-sans", "noto-sans", "inter", "roboto", "segoe-ui", "arial"];
 
 /// Keys passed through as-is. A key missing here is silently dropped on save.
-pub const ALLOWED_KEYS: [&str; 13] = [
+pub const ALLOWED_KEYS: [&str; 15] = [
     "accent_color",
     "show_community_content",
     "show_official_news",
@@ -38,6 +38,8 @@ pub const ALLOWED_KEYS: [&str; 13] = [
     "last_game_path",
     "locale",
     "mod_cfgs_path",
+    "hardware_acceleration",
+    "show_news_shop_offers",
 ];
 
 fn is_envelope(v: &Map<String, Value>) -> bool {
