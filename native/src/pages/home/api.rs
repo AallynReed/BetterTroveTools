@@ -117,20 +117,33 @@ pub struct Giveaway {
     pub winner_username: Option<String>,
 }
 
+/// Each field is read on its own, as home.js checks `typeof`: a field of another type is
+/// left blank instead of failing the whole tile.
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct Activity {
-    #[serde(default)]
+    #[serde(default, deserialize_with = "number")]
     pub estimate: Option<f64>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "number")]
     pub estimate_24h: Option<f64>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "number")]
     pub estimate_7d: Option<f64>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "number")]
     pub window_end: Option<f64>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "number")]
     pub computed_at: Option<f64>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "string")]
     pub methodology: Option<String>,
+}
+
+fn number<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<f64>, D::Error> {
+    Ok(Value::deserialize(d)?.as_f64())
+}
+
+fn string<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
+    Ok(match Value::deserialize(d)? {
+        Value::String(s) => Some(s),
+        _ => None,
+    })
 }
 
 // --- Rotations ---------------------------------------------------------------------------

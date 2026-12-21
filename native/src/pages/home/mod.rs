@@ -947,3 +947,51 @@ pub fn view<'a>(state: &'a State, shared: &'a Shared) -> Element<'a, Message> {
     view::page(state, shared)
 }
 
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn push(state: &mut State, payload: Value) {
+        let shared = Shared::default();
+        let mut cx = Cx::new(&shared);
+        let _ = event(state, &Event::Js { name: api::ACTIVITY.to_string(), args: vec![payload] }, &mut cx);
+    }
+
+    #[test]
+    fn home_activity_lands_and_shows() {
+        let mut s = State::default();
+        push(&mut s, json!({"success": true, "data": {"estimate": 1200, "estimate_24h": 5000.5, "estimate_7d": 9000, "window_end": 1792400000, "computed_at": null, "methodology": "m"}}));
+        assert!(s.activity.error.is_none() && !s.activity.loading);
+        let a = &s.activity.data[0];
+        assert_eq!((a.estimate, a.estimate_24h, a.estimate_7d, a.window_end), (Some(1200.0), Some(5000.5), Some(9000.0), Some(1792400000.0)));
+        assert_eq!(a.methodology.as_deref(), Some("m"));
+    }
+
+    #[test]
+    fn home_activity_odd_field_types_still_show() {
+        let mut s = State::default();
+        push(&mut s, json!({"success": true, "data": {"estimate": "12", "estimate_24h": 50, "computed_at": "now", "methodology": {"k": 1}, "extra": [1]}}));
+        assert!(s.activity.error.is_none());
+        let a = &s.activity.data[0];
+        assert_eq!((a.estimate, a.estimate_24h, a.estimate_7d, a.computed_at), (None, Some(50.0), None, None));
+        assert!(a.methodology.is_none());
+    }
+
+    #[test]
+    fn home_activity_404_hides_and_stops_asking() {
+        let mut s = State::default();
+        push(&mut s, json!({"success": false, "error": "404 Client Error: Not Found for url: https://api.aallyn.net/v1/activity/current", "code": "ACTIVITY_FETCH_FAILED"}));
+        assert!(s.activity.error.is_some() && s.activity_disabled);
+        let shared = Shared::default();
+        let _ = s.refresh_activity(&Cx::new(&shared));
+        assert!(s.activity.error.is_some() && !s.activity.loading);
+    }
+
+    #[test]
+    fn home_activity_other_failure_hides_but_retries() {
+        let mut s = State::default();
+        push(&mut s, json!({"success": false, "error": "500 Server Error: Internal Server Error for url: x"}));
+        assert!(s.activity.error.is_some() && !s.activity_disabled);
+    }
+}

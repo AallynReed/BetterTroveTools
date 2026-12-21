@@ -907,6 +907,7 @@ mod tests {
 
     #[test]
     fn countdown_matches_get_countdown() {
+        crate::i18n::set_language("en_US");
         assert_eq!(countdown(100, 200), "0 minutes");
         assert_eq!(countdown(3 * DAY + 2 * 3600 + 59, 0), "3 days 2 hours");
         assert_eq!(countdown(DAY + 30 * 60, 0), "1 days");
@@ -916,6 +917,7 @@ mod tests {
 
     #[test]
     fn time_ago_steps() {
+        crate::i18n::set_language("en_US");
         assert_eq!(time_ago(1000, 1030), "Just now");
         assert_eq!(time_ago(0, 125), "2 minutes ago");
         assert_eq!(time_ago(0, 3 * 3600), "3 hours ago");
@@ -957,6 +959,7 @@ mod tests {
 
     #[test]
     fn cards_sort_d15_first_then_active_and_mark_the_soonest() {
+        crate::i18n::set_language("en_US");
         let now = 1_000_000;
         let stampy = Cycle { current: Some(rot(now - 10, now + 3600)), future: vec![] };
         let mana = Cycle { current: Some(rot(now - 10, now + 1800)), future: vec![] };
@@ -973,6 +976,7 @@ mod tests {
 
     #[test]
     fn gardening_colour_and_title_follow_what_is_ready() {
+        crate::i18n::set_language("en_US");
         let now = 500;
         let p = |active, start, end| Plants { active, start, end };
         let g = |two, three| Gardening { two_day: two, three_day: three, future: vec![] };
@@ -991,6 +995,7 @@ mod tests {
 
     #[test]
     fn giveaway_odds_and_urgency() {
+        crate::i18n::set_language("en_US");
         let now = parse_time("2024-01-01T10:00:00Z").unwrap();
         let list = [give(1, "open", Some(2.0), "2024-01-01T11:00:00Z"), give(2, "closed", Some(1000.0), "2024-01-02T00:00:00Z"), give(3, "open", None, "")];
         let all = giveaways(&list, now, true);
@@ -1003,6 +1008,7 @@ mod tests {
 
     #[test]
     fn tile_cascades() {
+        crate::i18n::set_language("en_US");
         let now = 0;
         let g = Give { id: "1".into(), title: "T".into(), prize: "P".into(), description: String::new(), entries: 0, odds: String::new(), starts: 0, ends: 0, urgent: true, winner: None };
         let ok = [(false, false); 3];
@@ -1055,6 +1061,7 @@ mod tests {
 
     #[test]
     fn calendar_places_bars_by_day() {
+        crate::i18n::set_language("en_US");
         let now = parse_time("2024-06-15T12:00:00Z").unwrap();
         let ev = |kind: &str, start: i64, end: i64, color: Option<&str>| CalendarEvent { kind: kind.into(), start, end, name: "Fluxion (Voting)".into(), color: color.map(str::to_string), icons: vec![], biome_names: vec![] };
         let today = UTC.midnight(now, 0);
@@ -1075,6 +1082,7 @@ mod tests {
 
     #[test]
     fn d15_grid_groups_by_day() {
+        crate::i18n::set_language("en_US");
         let now = Zone::Local.midnight(1_700_000_000, 0) + 3600;
         let start = Zone::Local.midnight(now, 0);
         let rots: Vec<Rotation> = (0..8).map(|i| rot(start + i * 3 * 3600, start + (i + 1) * 3 * 3600)).collect();
