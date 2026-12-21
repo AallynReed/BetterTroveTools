@@ -1,0 +1,46 @@
+[package]
+name = "btt-native"
+version = "0.1.0"
+description = "Better Trove Tools native desktop shell"
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[[bin]]
+name = "btt-native"
+path = "src/main.rs"
+
+[build-dependencies]
+winresource = { version = "0.1", default-features = false }
+
+[dependencies]
+btt-core = { path = "../core" }
+serde.workspace = true
+serde_json.workspace = true
+parking_lot.workspace = true
+iced = { version = "0.14", default-features = false, features = ["wgpu", "tiny-skia", "svg", "thread-pool", "crisp", "sysinfo", "image-without-codecs", "canvas", "advanced"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+tray-icon = { version = "0.28", default-features = false }
+rfd = "0.18"
+png = "0.18"
+open = "5"
+raw-window-handle = "0.6"
+url = "2"
+base64 = "0.23"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.101", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Storage_FileSystem",
+    "Win32_System_IO",
+    "Win32_System_Pipes",
+    "Win32_System_Threading",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+iced = { version = "0.14", default-features = false, features = ["x11", "wayland"] }
+tray-icon = { version = "0.28", default-features = false, features = ["ksni"] }
