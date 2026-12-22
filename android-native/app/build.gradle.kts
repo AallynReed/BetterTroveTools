@@ -10,7 +10,7 @@ val jniLibs = file(
         ?: throw GradleException("bttJniLibs is not set. Build with android-native/build.ps1, which compiles btt-core first."),
 )
 
-val abis = listOf("arm64-v8a", "x86_64")
+val abis = listOf("arm64-v8a", "armeabi-v7a", "x86_64")
 
 abstract class CoreAssets : DefaultTask() {
     @get:Internal

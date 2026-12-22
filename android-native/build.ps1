@@ -4,7 +4,7 @@ param([Parameter(Mandatory)] [string] $Out, [switch] $Release)
 $ErrorActionPreference = 'Stop'
 
 $ndkVersion = '29.0.14206865'
-$abis = [ordered]@{ 'aarch64-linux-android' = 'arm64-v8a'; 'x86_64-linux-android' = 'x86_64' }
+$abis = [ordered]@{ 'aarch64-linux-android' = 'arm64-v8a'; 'armv7-linux-androideabi' = 'armeabi-v7a'; 'x86_64-linux-android' = 'x86_64' }
 
 if (-not $env:ANDROID_HOME) { throw 'ANDROID_HOME is not set.' }
 if (-not $env:JAVA_HOME) { throw 'JAVA_HOME is not set. Android Studio ships one in its jbr folder.' }
@@ -20,7 +20,7 @@ $jniLibs = Join-Path $Out 'jniLibs'
 $targets = @()
 foreach ($triple in $abis.Keys) {
     $id = $triple.Replace('-', '_')
-    $clang = Join-Path $bin "${triple}26-clang$cmd"
+    $clang = Join-Path $bin "$($triple.Replace('armv7-', 'armv7a-'))26-clang$cmd"
     Set-Item "env:CC_$id" $clang
     Set-Item "env:AR_$id" (Join-Path $bin "llvm-ar$exe")
     Set-Item "env:CARGO_TARGET_$($id.ToUpper())_LINKER" $clang
