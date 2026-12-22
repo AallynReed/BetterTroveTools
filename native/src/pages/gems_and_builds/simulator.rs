@@ -72,6 +72,7 @@ pub enum Busy {
 pub struct State {
     started: bool,
     ready: bool,
+    load_error: Option<String>,
     lookups: Lookups,
     inventory: Vec<Value>,
     equipped: Vec<Value>,
@@ -99,6 +100,7 @@ impl Default for State {
         State {
             started: false,
             ready: false,
+            load_error: None,
             lookups: Lookups::default(),
             inventory: vec![Value::Null; INVENTORY],
             equipped: vec![Value::Null; EQUIPPED],
@@ -152,7 +154,9 @@ pub enum Msg {
     Action(Action),
     LevelUp,
     DoAction,
-    Updated(&'static str, Result<Value, String>),
+    /// The id of the gem that was sent, then the reply.
+    Updated(&'static str, Value, Result<Value, String>),
+    RetryLoad,
     AddToInventory,
     Sync,
     Synced(Result<(Vec<Value>, Vec<Value>), String>),
@@ -324,9 +328,25 @@ impl State {
         self.source = source;
     }
 
-    fn write_back(&mut self, gem: Value) -> Task<Msg> {
-        self.selected = Some(gem.clone());
-        if let Some((p, i)) = self.source {
+    fn locate(&self, id: &Value) -> Option<(Pane, usize)> {
+        if id.is_null() {
+            return None;
+        }
+        [Pane::Inventory, Pane::Equipped].into_iter().find_map(|p| {
+            let list = match p {
+                Pane::Inventory => &self.inventory,
+                Pane::Equipped => &self.equipped,
+            };
+            list.iter().position(|g| g.get("id") == Some(id)).map(|i| (p, i))
+        })
+    }
+
+    /// Puts an upgraded gem back where the gem with `id` now is; the selection may have moved on.
+    fn write_back(&mut self, id: &Value, gem: Value) -> Task<Msg> {
+        if !id.is_null() && self.selected.as_ref().is_some_and(|s| s.get("id") == Some(id)) {
+            self.selected = Some(gem.clone());
+        }
+        if let Some((p, i)) = self.locate(id) {
             self.set(p, i, gem);
             return self.save();
         }
@@ -402,9 +422,16 @@ pub fn update(state: &mut State, msg: Msg, cx: &mut Cx) -> Task<Msg> {
             return api::load_storage().map(Msg::Storage);
         }
         Msg::Storage(r) => {
+            let data = match r {
+                Ok(data) => data,
+                Err(e) => {
+                    state.load_error = Some(e);
+                    return Task::none();
+                }
+            };
             state.ready = true;
-            match r {
-                Ok(data) => {
+            {
+                {
                     if let Some(inv) = data["inventory"].as_array().filter(|a| !a.is_empty()) {
                         state.inventory = inv.iter().take(INVENTORY).cloned().collect();
                     }
@@ -417,7 +444,6 @@ pub fn update(state: &mut State, msg: Msg, cx: &mut Cx) -> Task<Msg> {
                         }
                     }
                 }
-                Err(e) => cx.toast_problem(e),
             }
             let missing: Vec<String> = state.lookups.elements.iter().map(|(_, id)| id.to_string()).filter(|k| !state.toggles.contains_key(k)).collect();
             if !missing.is_empty() {
@@ -426,6 +452,10 @@ pub fn update(state: &mut State, msg: Msg, cx: &mut Cx) -> Task<Msg> {
                 }
                 return state.save();
             }
+        }
+        Msg::RetryLoad => {
+            state.load_error = None;
+            return api::load_storage().map(Msg::Storage);
         }
         Msg::Saved(r) => {
             state.saving = false;
@@ -580,7 +610,8 @@ pub fn update(state: &mut State, msg: Msg, cx: &mut Cx) -> Task<Msg> {
                 return Task::none();
             }
             state.busy = Some(Busy::Leveling);
-            return api::level_up(g).map(|r| Msg::Updated("gems.gem_simulator.could_not_level_up_gem_error", r));
+            let id = g["id"].clone();
+            return api::level_up(g).map(move |r| Msg::Updated("gems.gem_simulator.could_not_level_up_gem_error", id.clone(), r));
         }
         Msg::DoAction => {
             let (Some(g), Some(a)) = (state.selected.clone(), state.action) else { return Task::none() };
@@ -592,17 +623,18 @@ pub fn update(state: &mut State, msg: Msg, cx: &mut Cx) -> Task<Msg> {
                 return Task::none();
             };
             state.busy = Some(Busy::Acting);
+            let id = g["id"].clone();
             let task = match a {
                 Action::Augment(id) => api::augment(g, stat, id),
                 Action::Spark => api::spark(g, stat),
                 Action::Flare => api::flare(g, stat),
             };
-            return task.map(|r| Msg::Updated("gems.gem_simulator.action_failed_error", r));
+            return task.map(move |r| Msg::Updated("gems.gem_simulator.action_failed_error", id.clone(), r));
         }
-        Msg::Updated(error_key, r) => {
+        Msg::Updated(error_key, id, r) => {
             state.busy = None;
             match r {
-                Ok(g) => return state.write_back(g),
+                Ok(g) => return state.write_back(&id, g),
                 Err(e) => cx.toast_problem(t(error_key).replace("{error}", &e)),
             }
         }
@@ -924,6 +956,9 @@ fn inventory_panel(state: &State) -> El<'_, Msg> {
 }
 
 pub fn view(state: &State) -> El<'_, Msg> {
+    if let Some(e) = &state.load_error {
+        return empty_state(Icon::Info, t("native.gems.storage_failed"), e.clone(), Some(button(Kind::Secondary, Some(Icon::RotateLeft), t("common.retry"), Some(Msg::RetryLoad))));
+    }
     if !state.ready {
         return loading_state(t("native.loading"));
     }
@@ -956,6 +991,20 @@ mod tests {
         s.lookups.elements = vec![("Water".into(), 1), ("Fire".into(), 2), ("Air".into(), 3), ("Cosmic".into(), 4)];
         s.lookups.types = vec![("Lesser".into(), 1), ("Empowered".into(), 2)];
         s
+    }
+
+    #[test]
+    fn gems_simulator_upgrade_follows_its_gem() {
+        let mut s = state();
+        s.inventory[0] = gem("a", 1, 1, Value::Null);
+        s.inventory[1] = gem("b", 2, 1, Value::Null);
+        s.select(s.inventory[1].clone(), Some((Pane::Inventory, 1)));
+        let mut upgraded = gem("a", 1, 1, Value::Null);
+        upgraded["power_rank"] = json!(200);
+        let _ = s.write_back(&json!("a"), upgraded);
+        assert_eq!(s.inventory[0]["power_rank"], json!(200));
+        assert_eq!(s.inventory[1]["power_rank"], json!(100));
+        assert_eq!(s.selected.as_ref().unwrap()["id"], json!("b"));
     }
 
     #[test]

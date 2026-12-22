@@ -64,6 +64,7 @@
     "native.gems.select_gem": "Select Gem",
     "native.gems.move_gem": "Move Gem",
     "native.gems.place_gem_hint": "Click a slot to place the gem, or Trash to delete it.",
+    "native.gems.storage_failed": "Your saved gems could not be loaded.",
     "native.gems.action": "Action",
     "native.gems.change_stat": "Change Stat",
     "native.gems.move_boost": "Move Boost",
