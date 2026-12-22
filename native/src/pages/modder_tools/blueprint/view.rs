@@ -57,16 +57,14 @@ fn step<'a>(text: &str, name: String, on: Option<Message>) -> El<'a> {
 }
 
 fn nudges<'a>(values: Option<[i32; 3]>, f: impl Fn(usize, i32) -> Message) -> El<'a> {
-    let mut r = row![].spacing(S1).align_y(Alignment::Center);
-    for (a, axis) in ["X", "Y", "Z"].iter().enumerate() {
-        r = r.push(label(axis.to_string()).color(MUTED));
-        r = r.push(button(Kind::Ghost, None, "\u{2212}".into(), Some(w(f(a, -1)))));
+    let axes = ["X", "Y", "Z"].iter().enumerate().map(|(a, axis)| {
+        let mut r = row![label(axis.to_string()).color(MUTED), button(Kind::Ghost, None, "\u{2212}".into(), Some(w(f(a, -1))))].spacing(S1).align_y(Alignment::Center);
         if let Some(v) = values {
             r = r.push(label(v[a].to_string()));
         }
-        r = r.push(button(Kind::Ghost, None, "+".into(), Some(w(f(a, 1)))));
-    }
-    wrap(vec![r.into()])
+        r.push(button(Kind::Ghost, None, "+".into(), Some(w(f(a, 1))))).into()
+    });
+    wrap(axes.collect())
 }
 
 fn empty(state: &State) -> El<'_> {
