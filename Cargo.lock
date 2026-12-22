@@ -378,6 +378,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "btt-android"
+version = "0.1.0"
+dependencies = [
+ "btt-core",
+ "jni",
+ "serde_json",
+]
+
+[[package]]
 name = "btt-core"
 version = "0.1.0"
 dependencies = [
