@@ -40,7 +40,7 @@ pub fn view<'a>(state: &'a State, shared: &'a Shared) -> Element<'a, Message> {
     let loaded = state.tree.is_some();
     let (installs, current) = install_choices(state);
     let controls = row![
-        select(installs, current, Message::PickInstall),
+        select_width(installs, current, Length::Shrink, Message::PickInstall),
         icon_button(Icon::FolderOpen, t("common.open_selected_game_folder"), (!state.install.is_empty() && !busy).then_some(Message::OpenInstall)),
         icon_button(Icon::RotateLeft, t("common.refresh_detected_games"), (!busy).then_some(Message::Refresh)),
         button(Kind::Primary, Some(Icon::Cubes), t("file_manager.load_archives"), (!busy && !state.install.is_empty()).then_some(Message::Load)),

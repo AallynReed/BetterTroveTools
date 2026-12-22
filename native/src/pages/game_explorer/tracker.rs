@@ -62,7 +62,7 @@ pub fn view(state: &State) -> Element<'_, Message> {
     let game = column![
         label(t("file_manager.target_trove_installation")),
         row![
-            select(installs, install, Message::PickInstall),
+            select_width(installs, install, Length::Shrink, Message::PickInstall),
             icon_button(Icon::FolderOpen, t("common.open_selected_game_folder"), (!state.install.is_empty() && !busy).then_some(Message::OpenInstall)),
             label(state.install.clone()),
         ]
