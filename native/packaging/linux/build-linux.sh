@@ -30,7 +30,7 @@ stage_usr() {
     local lib="$usr/lib/BetterTroveTools"
     mkdir -p "$lib/web/assets" "$usr/bin" "$usr/share/applications"
     install -m 755 "$bin" "$lib/BetterTroveTools"
-    cp "$repo/metadata.json" "$repo/LICENSE" "$lib/"
+    cp "$repo/metadata.json" "$repo/LICENSE" "$repo/NOTICE" "$lib/"
     cp -r "$repo/data" "$lib/"
     for dir in data locale images gems; do
         cp -r "$repo/web/assets/$dir" "$lib/web/assets/"

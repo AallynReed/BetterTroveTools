@@ -12,7 +12,7 @@ function Copy-App([string] $app) {
     if (Test-Path $app) { Remove-Item -Recurse -Force $app }
     New-Item -ItemType Directory -Force -Path (Join-Path $app 'web/assets') | Out-Null
     Copy-Item -Path $Exe -Destination $app
-    Copy-Item -Path (Join-Path $repo 'metadata.json'), (Join-Path $repo 'LICENSE') -Destination $app
+    Copy-Item -Path (Join-Path $repo 'metadata.json'), (Join-Path $repo 'LICENSE'), (Join-Path $repo 'NOTICE') -Destination $app
     Copy-Item -Path (Join-Path $repo 'data') -Destination $app -Recurse
     foreach ($dir in 'data', 'locale', 'images', 'gems') {
         Copy-Item -Path (Join-Path $repo "web/assets/$dir") -Destination (Join-Path $app 'web/assets') -Recurse

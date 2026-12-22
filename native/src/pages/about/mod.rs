@@ -206,7 +206,7 @@ fn donate<'a>() -> Element<'a, Message> {
 fn community<'a>() -> Element<'a, Message> {
     let links = vec![
         button(Kind::Secondary, Some(Icon::List), t("about.view_changelog"), Some(Message::Show(Some(Modal::Changelog)))),
-        button(Kind::Secondary, Some(Icon::File), t("about.app_license_mit"), Some(Message::Show(Some(Modal::License)))),
+        button(Kind::Secondary, Some(Icon::File), t("about.app_license_gpl"), Some(Message::Show(Some(Modal::License)))),
         button(Kind::Secondary, Some(Icon::Branch), t("about.github_repository"), Some(Message::Open(REPO.into()))),
         button(Kind::Secondary, Some(Icon::Discord), t("about.join_discord_support"), Some(Message::Open(DISCORD.into()))),
     ];

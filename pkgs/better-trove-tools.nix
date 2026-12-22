@@ -60,7 +60,7 @@ rustPlatform.buildRustPackage (finalAttrs: {
     lib=$out/lib/better-trove-tools
     mkdir -p $lib/web/assets $out/share/applications
     mv $out/bin/BetterTroveTools $lib/
-    cp -r data metadata.json LICENSE $lib/
+    cp -r data metadata.json LICENSE NOTICE $lib/
     for dir in data locale images gems; do
       cp -r web/assets/$dir $lib/web/assets/
     done
