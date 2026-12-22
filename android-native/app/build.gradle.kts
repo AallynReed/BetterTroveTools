@@ -51,6 +51,7 @@ android {
 
     defaultConfig {
         applicationId = providers.gradleProperty("bttApplicationId").getOrElse("net.aallyn.btt.proof")
+        manifestPlaceholders["label"] = if (applicationId == "net.aallyn.btt") "Better Trove Tools" else "BTT Native Proof"
         minSdk = 26
         targetSdk = 37
         versionName = appVersion
