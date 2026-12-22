@@ -237,9 +237,12 @@ class BuildsModel(private val scope: CoroutineScope) {
         persist()
     }
 
+    /** Changes only the saved tips flag: the rest may not have loaded yet. */
     fun showTips() {
         tipsDismissed = false
-        persist()
+        val saved = Settings.pref(STATE_KEY) as? JSONObject ?: return
+        val ui = saved.optJSONObject("ui") ?: return
+        Settings.setPref(STATE_KEY, saved.put("ui", ui.put("tipsDismissed", false)))
     }
 
     private fun otherThan(value: String) = classes.first { it.first != value }.first
