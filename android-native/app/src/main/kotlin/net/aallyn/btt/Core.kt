@@ -1,4 +1,4 @@
-package net.aallyn.btt.proof
+package net.aallyn.btt
 
 import android.content.Context
 import java.io.File

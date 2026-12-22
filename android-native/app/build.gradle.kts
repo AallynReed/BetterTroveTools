@@ -35,7 +35,7 @@ val coreAssets = tasks.register<CoreAssets>("coreAssets") {
 }
 
 android {
-    namespace = "net.aallyn.btt.proof"
+    namespace = "net.aallyn.btt"
     compileSdk = 37
     ndkVersion = "29.0.14206865"
 

@@ -1,4 +1,4 @@
-//! JNI bridge from `net.aallyn.btt.proof.Core` to btt-core. Empty on other targets.
+//! JNI bridge from `net.aallyn.btt.Core` to btt-core. Empty on other targets.
 #![cfg(target_os = "android")]
 
 use std::ffi::{c_char, c_int, CString};
@@ -86,7 +86,7 @@ impl Host for AndroidHost {
 
 /// `resource_dir` holds `web/assets/data`; `data_dir` is where core keeps its own files.
 #[no_mangle]
-pub extern "system" fn Java_net_aallyn_btt_proof_Core_init<'l>(mut env: EnvUnowned<'l>, _this: JObject<'l>, resource_dir: JString<'l>, data_dir: JString<'l>) {
+pub extern "system" fn Java_net_aallyn_btt_Core_init<'l>(mut env: EnvUnowned<'l>, _this: JObject<'l>, resource_dir: JString<'l>, data_dir: JString<'l>) {
     env.with_env(|env| -> Result<(), Failed> {
         let resource_dir = PathBuf::from(resource_dir.try_to_string(env)?);
         let data_dir = data_dir.try_to_string(env)?;
@@ -100,7 +100,7 @@ pub extern "system" fn Java_net_aallyn_btt_proof_Core_init<'l>(mut env: EnvUnown
 
 /// Runs one core command. `args` is a JSON array of positional arguments, as in `btt_core::call`.
 #[no_mangle]
-pub extern "system" fn Java_net_aallyn_btt_proof_Core_call<'l>(mut env: EnvUnowned<'l>, _this: JObject<'l>, name: JString<'l>, args: JString<'l>) -> JString<'l> {
+pub extern "system" fn Java_net_aallyn_btt_Core_call<'l>(mut env: EnvUnowned<'l>, _this: JObject<'l>, name: JString<'l>, args: JString<'l>) -> JString<'l> {
     env.with_env(|env| -> Result<JString<'l>, Failed> {
         let name = name.try_to_string(env)?;
         let args: Vec<Value> = serde_json::from_str(&args.try_to_string(env)?).map_err(|e| Failed(format!("{name}: arguments are not a JSON array: {e}")))?;
