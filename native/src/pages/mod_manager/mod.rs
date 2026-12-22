@@ -95,11 +95,16 @@ pub enum Message {
 
 impl State {
     /// Drops the downloaded catalogs; the installed list and any running job stay.
+    /// Frees everything unless My Mods is in the middle of a job; the tab is kept.
     pub fn release(&mut self) {
-        self.hub = Default::default();
-        self.packs = Default::default();
-        self.ts = Default::default();
-        self.preview = None;
+        if self.installed.mutating() {
+            self.hub = Default::default();
+            self.packs = Default::default();
+            self.ts = Default::default();
+            self.preview = None;
+            return;
+        }
+        *self = State { tab: self.tab, ..Default::default() };
     }
 
     fn browse(&mut self, s: Source) -> &mut browse::State {

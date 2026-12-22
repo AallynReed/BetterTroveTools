@@ -267,7 +267,7 @@ impl State {
         self.derive();
     }
 
-    fn mutating(&self) -> bool {
+    pub(super) fn mutating(&self) -> bool {
         self.loading || self.fixing || self.importing || self.applying || self.clearing || self.run.is_some() || self.bulk_busy || !self.busy.is_empty()
     }
 
