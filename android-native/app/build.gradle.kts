@@ -39,7 +39,7 @@ abstract class CoreAssets : DefaultTask() {
 
 val coreAssets = tasks.register<CoreAssets>("coreAssets") {
     repo = rootProject.file("..")
-    folders = mapOf("web/assets/data" to "core/web/assets/data", "web/assets/locale" to "locale", "native/locale" to "locale-native", "LICENSE" to "core", "native/assets/fonts/product_sans.ttf" to "fonts", "web/assets/favicon.png" to "images", "web/assets/gems" to "images/gems", "web/assets/images/classes" to "images/classes", "web/assets/images/biomes" to "images/biomes", "web/assets/images/no_preview.png" to "images")
+    folders = mapOf("web/assets/data" to "core/web/assets/data", "web/assets/locale" to "locale", "native/locale" to "locale-native", "LICENSE" to "core", "NOTICE" to "core", "native/assets/fonts/product_sans.ttf" to "fonts", "web/assets/favicon.png" to "images", "web/assets/gems" to "images/gems", "web/assets/images/classes" to "images/classes", "web/assets/images/biomes" to "images/biomes", "web/assets/images/no_preview.png" to "images")
 }
 
 val appVersion = (groovy.json.JsonSlurper().parse(rootProject.file("../metadata.json")) as Map<*, *>)["APP_VERSION"] as String

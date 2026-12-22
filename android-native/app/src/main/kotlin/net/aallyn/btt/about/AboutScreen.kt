@@ -188,7 +188,7 @@ private fun Community(onShow: (Sheet) -> Unit) = Surface {
     Text(t("about.better_trove_tools_is_built_for_the_comm_e41dba"))
     Flow {
         BttButton(t("about.view_changelog"), { onShow(Sheet.Changelog) }, glyph = Glyph.List)
-        BttButton(t("about.app_license_mit"), { onShow(Sheet.License) }, glyph = Glyph.File)
+        BttButton(t("about.app_license_gpl"), { onShow(Sheet.License) }, glyph = Glyph.File)
         BttButton(t("native.open_source_licenses"), { onShow(Sheet.OpenSource) }, glyph = Glyph.Code)
         BttButton(t("about.github_repository"), { context.openUrl(REPO) }, glyph = Glyph.Branch)
         BttButton(t("about.join_discord_support"), { context.openUrl(DISCORD) }, glyph = Glyph.Discord)
