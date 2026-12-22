@@ -728,7 +728,7 @@ fn filters_row(state: &State) -> El<'_, Message> {
     let mut items: Vec<El<'_, Message>> = Vec::new();
     let installs: Vec<Choice> = state.installs.iter().flatten().map(|i| choice(&i.path, tf("common.name_path", &[("name", &i.name), ("path", &i.path)]))).collect();
     let current = installs.iter().find(|o| o.key == state.game_path).cloned();
-    items.push(labelled(t("common.game_installation"), select(installs, current, Message::Install)));
+    items.push(labelled(t("common.game_installation"), select_width(installs, current, Length::Shrink, Message::Install)));
     let options = state.slot(c.data()).loaded.as_ref().map(|l| l.options.clone());
     if let Some(o) = &options {
         for (i, (_, caption)) in facets(c).iter().enumerate() {
@@ -914,7 +914,19 @@ fn card_body<'a>(row: &'a Row, f: &'a Filters, accent: Color, full: bool) -> El<
         main = main.push(stat_line(line, f, accent));
     }
     if !row.chips.is_empty() {
-        main = main.push(wrap(row.chips.iter().map(|c| chip(c, q, accent)).collect()));
+        let chips = move || wrap(row.chips.iter().map(|c| chip(c, q, accent)).collect());
+        if full {
+            main = main.push(chips());
+        } else {
+            // Only whole rows of chips show; the rest is in the detail card.
+            main = main.push(iced::widget::responsive(move |size| {
+                let rows = ((size.height + S2) / (CHIP_H + S2)).floor();
+                if rows < 1.0 {
+                    return Space::new().into();
+                }
+                container(chips()).max_height(rows * (CHIP_H + S2) - S2).clip(true).into()
+            }));
+        }
     }
     let main: El<'a, Message> = if full { main.into() } else { container(main).height(Length::Fill).clip(true).into() };
 
@@ -970,6 +982,8 @@ fn text_el<'a>(s: &'a str, size: f32, color: Color, w: Weight) -> El<'a, Message
     text(s, size, color, w).into()
 }
 
+const CHIP_H: f32 = 24.0;
+
 fn chip<'a>(c: &'a model::Chip, q: &str, accent: Color) -> El<'a, Message> {
     let mut r = row![].spacing(S1).align_y(Alignment::Center);
     if let Some(n) = &c.count {
@@ -978,7 +992,9 @@ fn chip<'a>(c: &'a model::Chip, q: &str, accent: Color) -> El<'a, Message> {
     r = r.push(if c.highlight { marked(&c.text, q, FS_LABEL, INK, Weight::Normal, accent) } else { text_el(&c.text, FS_LABEL, INK, Weight::Normal) });
     let secondary = c.secondary;
     container(r)
-        .padding([3, 10])
+        .padding([0, 10])
+        .height(CHIP_H)
+        .align_y(Alignment::Center)
         .style(move |_| {
             let (bg, edge) = if secondary { (RAISED, HAIRLINE) } else { (alpha(accent, 0.14), alpha(accent, 0.35)) };
             container::Style { background: Some(Background::Color(bg)), border: border(edge, RADIUS_PILL), ..Default::default() }
