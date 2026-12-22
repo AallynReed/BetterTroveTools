@@ -1,9 +1,9 @@
 //! Calculators' endpoints: saved star chart builds and the build code parser.
 
 use iced::Task;
+use btt_core::calculators::{star_mf, StarMf};
 use serde_json::{json, Value};
 
-use super::math::{star_mf, StarMf};
 use crate::core::typed;
 
 /// Saved star chart builds as `(name, code)`, in saved order. A failed read is an empty list,

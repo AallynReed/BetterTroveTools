@@ -5,6 +5,7 @@
 
 pub mod app;
 pub mod args;
+pub mod calculators;
 pub mod ctx;
 pub mod game;
 pub mod http;
@@ -75,6 +76,7 @@ impl Cmd {
 pub fn commands() -> Vec<Cmd> {
     let mut all = Vec::new();
     all.extend(app::commands());
+    all.extend(calculators::commands());
     all.extend(settings::commands());
     all.extend(notify::commands());
     all.extend(game::repair::commands());

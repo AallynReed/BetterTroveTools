@@ -2,8 +2,8 @@
 //! The inputs are kept in `ui_preferences.state_calculators`, shared with the web app.
 
 mod api;
-mod math;
 
+use btt_core::calculators::{self as math, Item, Kind as ItemKind, Snapshot, StarMf};
 use iced::font::Weight;
 use iced::widget::{column, container, responsive, row, Column, Row, Space};
 use iced::{Alignment, Background, Color, Element, Length, Size, Task};
@@ -15,7 +15,6 @@ use crate::i18n::{t, tf};
 use crate::ui::icons::Icon;
 use crate::ui::theme::*;
 use crate::ui::widgets::*;
-use math::{Item, Kind as ItemKind, Snapshot, StarMf};
 
 /// Trove's light hue, used only to mark the Light calculator as the web view does.
 const LIGHT_HUE: Color = Color::from_rgb(0.0, 0xbc as f32 / 255.0, 0xd4 as f32 / 255.0);
@@ -370,8 +369,7 @@ fn power_rank(state: &State) -> Element<'_, Message> {
             let control: Element<'_, Message> = if item.is_switch() {
                 toggle(item.on, move |on| Message::Toggle(List::PowerRank, i, on))
             } else {
-                let min = if matches!(item.kind, ItemKind::PrMastery | ItemKind::PrGeodeMastery) { 1.0 } else { 0.0 };
-                slider_row(item.num, min, item.top(), math::pr_number_max(item), 1.0, move |v| Message::Slide(List::PowerRank, i, v), move |v| Message::Number(List::PowerRank, i, v))
+                slider_row(item.num, item.bottom(), item.top(), math::pr_number_max(item), 1.0, move |v| Message::Slide(List::PowerRank, i, v), move |v| Message::Number(List::PowerRank, i, v))
             };
             item_card(t(&item.name), badge_text, PillTone::Warning, control)
         })
@@ -428,11 +426,7 @@ fn magic_find(state: &State) -> Element<'_, Message> {
         .iter()
         .enumerate()
         .map(|(i, item)| {
-            let v = match item.kind {
-                ItemKind::Mastery => (item.num - 500.0).max(0.0),
-                _ if item.is_switch() => item.value,
-                _ => item.num,
-            };
+            let v = math::mf_badge(item);
             let (badge_text, tone) = if item.kind == ItemKind::PatronSwitch {
                 (tf("calculators.val_multiplier", &[("val", &math::js_num(item.value))]), PillTone::Warning)
             } else if item.percentage {
@@ -443,8 +437,7 @@ fn magic_find(state: &State) -> Element<'_, Message> {
             let control: Element<'_, Message> = if item.is_switch() {
                 toggle(item.on, move |on| Message::Toggle(List::MagicFind, i, on))
             } else {
-                let min = if item.kind == ItemKind::Mastery { 1.0 } else { 0.0 };
-                slider_row(item.num, min, item.top(), item.top(), 1.0, move |v| Message::Slide(List::MagicFind, i, v), move |v| Message::Number(List::MagicFind, i, v))
+                slider_row(item.num, item.bottom(), item.top(), item.top(), 1.0, move |v| Message::Slide(List::MagicFind, i, v), move |v| Message::Number(List::MagicFind, i, v))
             };
             item_card(t(&item.name), badge_text, tone, control)
         })

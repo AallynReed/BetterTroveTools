@@ -3,9 +3,11 @@
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
 
-const MAGIC_FIND: &str = include_str!("../../../../web/assets/data/stats/magic_find.json");
-const POWER_RANK: &str = include_str!("../../../../web/assets/data/stats/power_rank.json");
-const LIGHT: &str = include_str!("../../../../web/assets/data/stats/light.json");
+use crate::{Args, Cmd, Resp};
+
+const MAGIC_FIND: &str = include_str!("../../web/assets/data/stats/magic_find.json");
+const POWER_RANK: &str = include_str!("../../web/assets/data/stats/power_rank.json");
+const LIGHT: &str = include_str!("../../web/assets/data/stats/light.json");
 
 /// Blessing of the Lilypad scales the ally's own light by 15.5%.
 pub const LILYPAD_LIGHT: f64 = 1.155;
@@ -64,6 +66,15 @@ impl Item {
     /// `item.max || item.value`, the slider's top.
     pub fn top(&self) -> f64 {
         self.max.filter(|m| *m != 0.0).unwrap_or(self.value)
+    }
+
+    /// The slider's bottom: mastery levels start at 1.
+    pub fn bottom(&self) -> f64 {
+        if matches!(self.kind, Kind::Mastery | Kind::PrMastery | Kind::PrGeodeMastery) {
+            1.0
+        } else {
+            0.0
+        }
     }
 }
 
@@ -141,6 +152,15 @@ fn mf_value(i: &Item) -> f64 {
         }
         Kind::Mastery => (i.num - 500.0).max(0.0),
         _ => i.num,
+    }
+}
+
+/// The number on a magic find row's badge. A switch shows its value even when off.
+pub fn mf_badge(i: &Item) -> f64 {
+    if i.is_switch() {
+        i.value
+    } else {
+        mf_value(i)
     }
 }
 
@@ -512,6 +532,73 @@ pub fn restore_snapshot(saved: &Value, s: &mut Snapshot, mf: &mut [Item], pr: &m
     restore(light, saved.get("lightValues"), clamp_light, truthy);
 }
 
+// --- Command -----------------------------------------------------------------------------
+
+pub fn commands() -> Vec<Cmd> {
+    vec![Cmd::std("get_calculators", get_calculators)]
+}
+
+fn row(i: &Item, number_max: f64, step: f64, badge: String, percent: bool) -> Value {
+    let mut row = json!({ "name": i.name, "switch": i.is_switch(), "badge": badge, "percent": percent });
+    if i.is_switch() {
+        row["on"] = json!(i.on);
+        row["multiplier"] = json!(i.kind == Kind::PatronSwitch);
+    } else {
+        row["num"] = json!(i.num);
+        row["min"] = json!(i.bottom());
+        row["max"] = json!(if is_geode_mastery(i) { light_slider_max(i) } else { i.top() });
+        row["number_max"] = json!(number_max);
+        row["step"] = json!(step);
+    }
+    row
+}
+
+/// `get_calculators(state, star_stats)`: every row and total. `state` is the
+/// `ui_preferences.state_calculators` snapshot or null for the defaults, and `star_stats` the
+/// `stats` of `parse_star_chart_code`.
+fn get_calculators(a: &Args) -> anyhow::Result<Value> {
+    let saved = a.get(0);
+    if !saved.is_null() && !saved.is_object() {
+        anyhow::bail!("get_calculators() needs an object or null as its state");
+    }
+    let (mut mf, mut pr, mut light) = (mf_items(), pr_items(), light_items());
+    let mut s = Snapshot { tab: "pr-tab".into(), lilypad: true, trove: 900.0, geode: 100.0, code: String::new(), template: String::new() };
+    restore_snapshot(saved, &mut s, &mut mf, &mut pr, &mut light);
+
+    let (mastery_pr, patron) = pr_breakdown(&pr);
+    let m = mastery(s.trove, s.geode);
+    let found = mf_stats(&mf, star_mf(a.get(1)));
+    let lit = light_stats(&light, s.lilypad);
+    Ok(Resp::ok(json!({
+        "state": snapshot(&s, &mf, &pr, &light),
+        "power_rank": {
+            "total": pr_total(&pr),
+            "mastery": mastery_pr,
+            "patron": patron,
+            "rows": pr.iter().map(|i| row(i, pr_number_max(i), 1.0, grouped(pr_value(i), 4), false)).collect::<Vec<_>>(),
+        },
+        "mastery": { "power_rank": m.power_rank, "damage": m.damage, "health": m.health, "light": m.light, "magic_find": m.magic_find },
+        "magic_find": {
+            "total": found.total,
+            "flat": found.flat,
+            "bonus": found.bonus,
+            "patron": found.patron,
+            "star_flat": found.star_flat,
+            "star_pct": found.star_pct,
+            "rows": mf.iter().map(|i| row(i, i.top(), 1.0, js_num(mf_badge(i)), i.percentage)).collect::<Vec<_>>(),
+        },
+        "light": {
+            "total": lit.total,
+            "flat": lit.flat,
+            "bonus_pct": lit.bonus_pct,
+            "rows": light.iter().map(|i| {
+                let (badge, percent) = light_badge(i, s.lilypad);
+                row(i, light_number_max(i), light_step(i), badge, percent)
+            }).collect::<Vec<_>>(),
+        },
+    })).into())
+}
+
 // --- Formatting --------------------------------------------------------------------------
 
 /// A number as JavaScript prints it: no trailing `.0`.
@@ -643,6 +730,27 @@ mod tests {
         let back = snapshot(&s, &mf, &pr, &light);
         assert_eq!(back["mfValues"]["Dragons"], json!(3800.0));
         assert_eq!(back["activeTab"], json!("light-tab"));
+    }
+
+    #[test]
+    fn command_answers_with_the_same_numbers() {
+        let call = |args| crate::call("get_calculators", args).unwrap().unwrap();
+        let named = |rows: &Value, name: &str| rows.as_array().unwrap().iter().find(|r| r["name"] == name).cloned().unwrap();
+
+        let d = call(vec![Value::Null])["data"].clone();
+        assert_eq!((&d["power_rank"]["total"], &d["magic_find"]["total"], &d["light"]["total"]), (&json!(59727.0), &json!(11572.0), &json!(14294.0)));
+        assert_eq!(d["mastery"]["damage"], "+100.0%");
+        assert_eq!(named(&d["magic_find"]["rows"], "Mastery")["badge"], "400");
+        assert_eq!(named(&d["light"]["rows"], "Ally")["badge"], "909.5625");
+        let geode = named(&d["light"]["rows"], "Geode Mastery Level");
+        assert_eq!((&geode["max"], &geode["number_max"]), (&json!(150.0), &json!(200.0)));
+
+        let state = json!({"mfValues": {"Patron": true, "Dragons": 1234}});
+        let d = call(vec![state, json!({"Magic Find": {"flat": 120, "pct": 6}})])["data"].clone();
+        assert_eq!(d["magic_find"]["total"], 16439.0);
+        assert_eq!(d["state"]["mfValues"]["Dragons"], 1234.0);
+
+        assert_eq!(call(vec![json!("nope")])["success"], false);
     }
 
     #[test]
