@@ -11,6 +11,7 @@
     "native.gems.hold_a_star": "Hold a star to read about it without selecting it.",
     "native.gems.tap_the_center": "Tap the center to clear all. Pinch to zoom and drag to move.",
     "native.gems.cheat_mode_hint": "Raises the limit from 40 to 120 nodes.",
+    "native.gems.tap_to_evaluate_again": "Tap a gem to evaluate it again.",
     "native.more_info": "More info",
     "native.previous_page": "Previous page",
     "native.next_page": "Next page",

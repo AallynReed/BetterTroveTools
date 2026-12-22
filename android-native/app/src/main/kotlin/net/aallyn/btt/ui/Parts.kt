@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -31,6 +33,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import net.aallyn.btt.t
 
@@ -137,3 +140,18 @@ fun ConfirmDialog(title: String, message: String, confirm: String, onClose: () -
         }
     },
 ) { Text(message) }
+
+/** One choice out of a few, side by side. */
+@Composable
+fun Segments(options: List<Pair<String, String>>, current: String, onSelect: (String) -> Unit, modifier: Modifier = Modifier) =
+    Row(modifier.well().padding(Space.S1).selectableGroup(), Arrangement.spacedBy(Space.S1)) {
+        val accent = LocalAccent.current
+        options.forEach { (key, name) ->
+            val on = key == current
+            Box(
+                Modifier.weight(1f).clip(shape).background(if (on) accent.copy(alpha = 0.16f) else Color.Transparent)
+                    .selectable(on, role = Role.Tab) { onSelect(key) }.heightIn(min = 44.dp).padding(horizontal = Space.S2),
+                Alignment.Center,
+            ) { Text(name, color = if (on) accent else Ink.Muted, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center) }
+        }
+    }

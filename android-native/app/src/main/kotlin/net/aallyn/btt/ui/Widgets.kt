@@ -118,7 +118,7 @@ fun BttButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, 
             .clickable(enabled, role = Role.Button, onClick = onClick)
             .heightIn(min = ControlHeight)
             .padding(horizontal = if (primary) 20.dp else 12.dp, vertical = 6.dp),
-        Arrangement.spacedBy(Space.S2),
+        Arrangement.spacedBy(Space.S2, Alignment.CenterHorizontally),
         Alignment.CenterVertically,
     ) {
         if (glyph != null) GlyphIcon(glyph, 16.dp, ink)
