@@ -212,7 +212,7 @@ cargo test -p btt-native              # app tests
 cargo build --release -p btt-native   # release binary: target/release/BetterTroveTools
 ```
 
-The backend lives in `core/` (`btt-core`, one module per area of the app) and the desktop app in `native/` (`btt-native`, one folder per page under `native/src/pages`). The installers are built by the scripts in `native/packaging`. `web/` holds the hosted web app and the Android app, plus the data, translations and images the desktop app ships with.
+The backend lives in `core/` (`btt-core`, one module per area of the app) and the desktop app in `native/` (`btt-native`, one folder per page under `native/src/pages`). The installers are built by the scripts in `native/packaging`. The Android app is in `android-native/` (Kotlin and Jetpack Compose) and uses the same `core/`. `web/` holds the hosted web app, plus the data, translations and images the desktop and Android apps ship with.
 
 ### Install on Linux
 
@@ -282,7 +282,8 @@ Translations are loaded from `web/assets/locale/` and the active language can be
 | --- | --- |
 | **Backend** | Rust (`btt-core`) |
 | **Desktop app** | [iced](https://iced.rs), rendered with wgpu (GPU) or tiny-skia (software) |
-| **Web and Android app** | Vue 3, vanilla JS, modular CSS, Capacitor |
+| **Web app** | Vue 3, vanilla JS, modular CSS |
+| **Android app** | Kotlin, Jetpack Compose, the Rust core |
 | **Game data** | Custom `.tfi` / `.tfa` archive and `.binfab` parsers, Steam library detection |
 | **Packaging** | WiX (MSI), AppImage, deb, Nix flake |
 
