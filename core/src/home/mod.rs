@@ -31,3 +31,8 @@ pub fn routes() -> Vec<Route> {
 pub fn start_live_feed() {
     live_feed::start();
 }
+
+/// Opens the live feed, or closes it while nothing is on screen to use it.
+pub fn set_live_feed_active(active: bool) {
+    live_feed::set_active(active);
+}

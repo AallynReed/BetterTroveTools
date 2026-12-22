@@ -6,7 +6,7 @@ use std::sync::{Arc, Once, OnceLock};
 use std::time::Duration;
 
 use anyhow::Result;
-use parking_lot::Mutex;
+use parking_lot::{Condvar, Mutex};
 use serde_json::{json, Map, Value};
 
 use crate::{http, Args, Resp, KIWI_API_BASE};
@@ -14,6 +14,10 @@ use crate::{http, Args, Resp, KIWI_API_BASE};
 const RECONNECT: Duration = Duration::from_secs(5);
 /// The server pings about every 20s, so a longer silence means a dead socket.
 const READ_TIMEOUT: Duration = Duration::from_secs(45);
+
+/// Whether the stream should stay closed. Android closes it while the app is off screen.
+static PAUSED: Mutex<bool> = Mutex::new(false);
+static RESUMED: Condvar = Condvar::new();
 
 type Subscriber = Arc<dyn Fn(&str, &Value) + Send + Sync>;
 
@@ -78,7 +82,7 @@ impl LiveFeed {
         let mut buf = Vec::new();
         loop {
             buf.clear();
-            if reader.read_until(b'\n', &mut buf)? == 0 {
+            if reader.read_until(b'\n', &mut buf)? == 0 || *PAUSED.lock() {
                 return Ok(());
             }
             if buf.last() == Some(&b'\n') {
@@ -117,9 +121,12 @@ impl LiveFeed {
 
     fn run(&self) {
         loop {
+            RESUMED.wait_while(&mut PAUSED.lock(), |paused| *paused);
             let _ = self.connect_once();
             self.set_connected(false);
-            std::thread::sleep(RECONNECT);
+            if !*PAUSED.lock() {
+                std::thread::sleep(RECONNECT);
+            }
         }
     }
 }
@@ -150,6 +157,15 @@ pub fn start() {
     STARTED.call_once(|| {
         let _ = std::thread::Builder::new().name("live-feed".into()).spawn(|| feed().run());
     });
+}
+
+/// Closes the stream at its next line, about every 20s, or opens it again.
+pub fn set_active(active: bool) {
+    *PAUSED.lock() = !active;
+    RESUMED.notify_all();
+    if active {
+        start();
+    }
 }
 
 pub fn get_live_feed_status(_: &Args) -> Result<Value> {
