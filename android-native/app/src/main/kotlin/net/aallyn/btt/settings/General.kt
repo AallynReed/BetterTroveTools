@@ -8,6 +8,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -67,7 +68,7 @@ fun General(model: SettingsModel, wide: Boolean) {
     Surface {
         Heading(Glyph.Pen, t("settings.appearance"))
         Beside(wide, t("settings.app_accent_color"), t("settings.customize_the_main_accent_color_of_the_a_666684")) {
-            Row(horizontalArrangement = Arrangement.spacedBy(Space.S2), verticalAlignment = Alignment.CenterVertically) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.S2), verticalArrangement = Arrangement.spacedBy(Space.S1), itemVerticalAlignment = Alignment.CenterVertically) {
                 val shape = RoundedCornerShape(Radius.Control)
                 Box(
                     Modifier.size(48.dp).clip(shape).background(LocalAccent.current).border(1.dp, Ink.Hairline, shape)

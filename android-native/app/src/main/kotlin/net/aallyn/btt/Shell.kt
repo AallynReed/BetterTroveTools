@@ -61,6 +61,7 @@ import net.aallyn.btt.about.AboutScreen
 import net.aallyn.btt.calculators.CalculatorsScreen
 import net.aallyn.btt.gems.GemsScreen
 import net.aallyn.btt.settings.SettingsScreen
+import net.aallyn.btt.settings.SettingsTab
 import net.aallyn.btt.ui.Glyph
 import net.aallyn.btt.ui.GlyphIcon
 import net.aallyn.btt.ui.IconButton
@@ -182,6 +183,10 @@ private fun Sidebar(visible: Boolean, current: Screen, onSelect: (Screen) -> Uni
         }
         HorizontalDivider(color = Ink.Hairline)
         Row(Modifier.padding(start = Space.S3, end = Space.S3, top = Space.S2)) {
+            IconButton(Glyph.Bell, t("settings.notifications")) {
+                App.settings.select(SettingsTab.Notifications)
+                onSelect(Screen.Settings)
+            }
             IconButton(Screen.Settings.glyph, t(Screen.Settings.title), if (current == Screen.Settings) LocalAccent.current else Ink.Muted) { onSelect(Screen.Settings) }
         }
         Box(Modifier.padding(start = Space.S3, end = Space.S3)) {

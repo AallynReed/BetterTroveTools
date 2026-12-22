@@ -46,6 +46,9 @@ object Settings {
 
     fun flag(key: String, default: Boolean): Boolean = revision.let { raw.opt(key) as? Boolean ?: default }
 
+    /** A copy of the saved reminders, empty when there are none. */
+    fun notifications(): JSONObject = revision.let { JSONObject((raw.optJSONObject("notifications") ?: JSONObject()).toString()) }
+
     fun set(key: String, value: Any) {
         raw.put(key, value)
         changed()

@@ -18,6 +18,7 @@ import kotlinx.coroutines.withContext
 import net.aallyn.btt.about.AboutModel
 import net.aallyn.btt.calculators.CalculatorsModel
 import net.aallyn.btt.gems.GemsModel
+import net.aallyn.btt.reminders.Reminders
 import net.aallyn.btt.settings.SettingsModel
 import net.aallyn.btt.ui.Type
 import org.json.JSONArray
@@ -34,6 +35,7 @@ object App {
 
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var starting: Job? = null
+    private lateinit var appContext: Context
 
     var phase by mutableStateOf<Phase>(Phase.Loading)
         private set
@@ -48,12 +50,14 @@ object App {
 
     val calculators by lazy { CalculatorsModel(scope) }
     val gems by lazy { GemsModel(scope) }
+    val reminders by lazy { Reminders(appContext, scope) }
     val settings by lazy { SettingsModel() }
     val about by lazy { AboutModel(scope) }
 
     fun start(context: Context) {
         if (phase == Phase.Ready || starting?.isActive == true) return
         val app = context.applicationContext
+        appContext = app
         phase = Phase.Loading
         Type.productSans = FontFamily(Font("fonts/product_sans.ttf", app.assets))
         starting = scope.launch {
@@ -71,6 +75,7 @@ object App {
                 version = about.getString("APP_VERSION")
                 author = about.getString("APP_AUTHOR")
                 description = about.getString("APP_DESCRIPTION")
+                reminders.sync()
                 Phase.Ready
             } catch (e: ImportException) {
                 android.util.Log.e("btt", "could not import the old data", e)
@@ -104,7 +109,10 @@ object App {
 
     fun setLanguage(assets: AssetManager, code: String) {
         Settings.set("locale", code)
-        scope.launch { Strings.load(assets, code) }
+        scope.launch {
+            Strings.load(assets, code)
+            reminders.sync()
+        }
     }
 }
 
