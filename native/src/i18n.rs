@@ -313,7 +313,7 @@ mod tests {
         assert_ne!(t("nav.settings"), "Settings");
         assert_eq!(t("nav.settings"), t("Settings"));
         assert_eq!(t("native.gems.change_stat"), "Alterar estatística");
-        assert_eq!(t("native.hardware_acceleration"), "Hardware acceleration");
+        assert_eq!(t("native.hardware_acceleration"), "Aceleração por hardware");
         set_language("en_US");
     }
 
