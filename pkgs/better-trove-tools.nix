@@ -60,7 +60,7 @@ rustPlatform.buildRustPackage (finalAttrs: {
     lib=$out/lib/better-trove-tools
     mkdir -p $lib/web/assets $out/share/applications
     mv $out/bin/BetterTroveTools $lib/
-    cp -r data metadata.json LICENSE $lib/
+    cp -r data metadata.json LICENSE NOTICE $lib/
     for dir in data locale images gems; do
       cp -r web/assets/$dir $lib/web/assets/
     done
@@ -76,7 +76,7 @@ rustPlatform.buildRustPackage (finalAttrs: {
     description = "Offline-capable suite of utilities for players and modders of the game Trove";
     homepage = "https://github.com/AallynReed/BetterTroveTools";
     changelog = "https://github.com/AallynReed/BetterTroveTools/releases/tag/${finalAttrs.version}";
-    license = lib.licenses.mit;
+    license = lib.licenses.gpl3Plus;
     mainProgram = "BetterTroveTools";
     platforms = lib.platforms.linux;
     maintainers = with lib.maintainers; [ ];
