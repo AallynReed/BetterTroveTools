@@ -75,7 +75,7 @@ internal fun CalendarSheet(model: HomeModel) {
             Segments(listOf("local" to t("home.local_time"), "trove" to t("home.trove_time")), if (model.troveTime) "trove" else "local", { picked = null; model.useTroveTime(it == "trove") })
             Segments(Period.entries.map { it.name to t(it.title) }, period.name, { period = Period.valueOf(it) })
             when {
-                timeline == null -> if (model.timelineFailed) Note(Glyph.Warning, t("home.error_loading_calendar_data"), bad = true) else Note(Glyph.Clock, t("native.loading"))
+                timeline == null -> if (model.timelineFailed) Note(Glyph.Warning, t("home.error_loading_calendar_data"), bad = true) else Note(Glyph.Clock, t("file_manager.loading"))
                 period == Period.Full -> {
                     Pills {
                         BttButton(t("home.today"), { target = timeline.position(model.now) }, glyph = Glyph.Calendar)
@@ -180,7 +180,7 @@ private fun Chart(timeline: Timeline, now: Long, picked: Span?, target: Float?, 
             val left = x(i.toFloat())
             if (i == today.toInt()) drawRect(accent.copy(alpha = 0.12f), Offset(left, line + pad * 2), Size(dayWidth, size.height))
             drawLine(Ink.Hairline, Offset(left, if (date.dayOfMonth == 1) 0f else line + pad * 2), Offset(left, size.height), density.density)
-            put(date.format(weekFormat), small, left + pad, line + pad * 2, left + dayWidth, measurer)
+            put(date.format(weekFormat).let { if (it.length > 4) it.take(3) else it }, small, left + pad, line + pad * 2, left + dayWidth, measurer)
             put(date.dayOfMonth.toString(), label, left + pad, line * 2 + pad * 2, left + dayWidth, measurer)
         }
         timeline.tracks.forEachIndexed { i, track ->
