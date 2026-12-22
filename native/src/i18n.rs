@@ -17,19 +17,18 @@ macro_rules! locales {
                 _ => None,
             }
         }
+        fn native_file(code: &str) -> Option<&'static str> {
+            match code {
+                $($code => Some(include_str!(concat!("../locale/", $code, ".json"))),)*
+                _ => None,
+            }
+        }
     };
 }
 
 locales!("en_US", "de_DE", "es_ES", "fr_FR", "ja_JP", "ko_KR", "pt_PT", "ru_RU", "zh_CN");
 
 const UI_IDS: &str = include_str!("../../web/assets/locale/_ui_ids.json");
-
-fn native_file(code: &str) -> Option<&'static str> {
-    match code {
-        "en_US" => Some(include_str!("../locale/en_US.json")),
-        _ => None,
-    }
-}
 
 struct Ids {
     by_norm: HashMap<String, String>,
@@ -313,6 +312,7 @@ mod tests {
         set_language("pt_PT");
         assert_ne!(t("nav.settings"), "Settings");
         assert_eq!(t("nav.settings"), t("Settings"));
+        assert_eq!(t("native.gems.change_stat"), "Alterar estatística");
         assert_eq!(t("native.hardware_acceleration"), "Hardware acceleration");
         set_language("en_US");
     }
