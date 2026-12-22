@@ -14,12 +14,13 @@ abstract class CoreAssets : DefaultTask() {
     @get:Internal
     abstract val repo: DirectoryProperty
 
+    /** Where each folder of the repo goes in the assets. Core reads files, so `core/` is unpacked. */
     @get:Input
-    abstract val folders: ListProperty<String>
+    abstract val folders: MapProperty<String, String>
 
     @get:InputFiles
     @get:PathSensitive(PathSensitivity.RELATIVE)
-    val sources: Provider<List<Directory>> get() = folders.map { all -> all.map { repo.get().dir(it) } }
+    val sources: Provider<List<Directory>> get() = folders.map { all -> all.keys.map { repo.get().dir(it) } }
 
     @get:OutputDirectory
     abstract val output: DirectoryProperty
@@ -30,7 +31,7 @@ abstract class CoreAssets : DefaultTask() {
     @TaskAction
     fun run() {
         files.sync {
-            folders.get().forEach { folder -> from(repo.dir(folder)) { into("core/$folder") } }
+            folders.get().forEach { (folder, target) -> from(repo.dir(folder)) { into(target) } }
             into(output)
         }
     }
@@ -38,8 +39,10 @@ abstract class CoreAssets : DefaultTask() {
 
 val coreAssets = tasks.register<CoreAssets>("coreAssets") {
     repo = rootProject.file("..")
-    folders = listOf("web/assets/data", "web/assets/locale", "native/locale")
+    folders = mapOf("web/assets/data" to "core/web/assets/data", "web/assets/locale" to "locale", "native/locale" to "locale-native")
 }
+
+val appVersion = (groovy.json.JsonSlurper().parse(rootProject.file("../metadata.json")) as Map<*, *>)["APP_VERSION"] as String
 
 android {
     namespace = "net.aallyn.btt"
@@ -47,11 +50,17 @@ android {
     ndkVersion = "29.0.14206865"
 
     defaultConfig {
-        applicationId = "net.aallyn.btt.proof"
+        applicationId = providers.gradleProperty("bttApplicationId").getOrElse("net.aallyn.btt.proof")
         minSdk = 26
         targetSdk = 37
-        versionCode = 1
-        versionName = "proof"
+        versionName = appVersion
+        versionCode = appVersion.filter(Char::isDigit).toInt()
+    }
+
+    buildTypes.named("release") {
+        isMinifyEnabled = true
+        isShrinkResources = true
+        proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
     }
 
     buildFeatures.compose = true

@@ -11,8 +11,6 @@ import org.json.JSONObject
 class CoreException(message: String) : Exception(message)
 
 object Core {
-    lateinit var resources: File
-        private set
     private var ready = false
 
     private external fun init(resourceDir: String, dataDir: String)
@@ -24,7 +22,7 @@ object Core {
     fun start(context: Context) {
         if (ready) return
         System.loadLibrary("btt_android")
-        resources = unpackResources(context)
+        val resources = unpackResources(context)
         init(resources.path, File(context.filesDir, "data").path)
         ready = true
     }
@@ -33,16 +31,23 @@ object Core {
     suspend fun raw(name: String, vararg args: Any?): String = withContext(Dispatchers.IO) { call(name, JSONArray(args.toList()).toString()) }
 
     /** A command's `data`. Throws when core reports a failure. */
-    suspend fun request(name: String, vararg args: Any?): JSONObject {
+    suspend fun request(name: String, vararg args: Any?): JSONObject = envelope(name, args).getJSONObject("data")
+
+    /** A command that answers only whether it worked. */
+    suspend fun done(name: String, vararg args: Any?) {
+        envelope(name, args)
+    }
+
+    private suspend fun envelope(name: String, args: Array<out Any?>): JSONObject {
         val reply = JSONObject(raw(name, *args))
         if (!reply.getBoolean("success")) throw CoreException("$name: ${reply.optString("error").ifEmpty { reply.optString("code") }}")
-        return reply.getJSONObject("data")
+        return reply
     }
 
     /** Core reads plain files, so the bundled ones are copied out once per install or update. */
     private fun unpackResources(context: Context): File {
         val installed = context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime
-        val root = File(context.filesDir, "core")
+        val root = File(context.noBackupFilesDir, "core")
         val target = File(root, installed.toString())
         if (target.isDirectory) return target
 

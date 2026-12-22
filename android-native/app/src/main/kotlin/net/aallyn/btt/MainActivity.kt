@@ -11,10 +11,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import net.aallyn.btt.ui.BttButton
 import net.aallyn.btt.ui.BttTheme
+import net.aallyn.btt.ui.ButtonKind
 import net.aallyn.btt.ui.Ink
 import net.aallyn.btt.ui.Space
 import net.aallyn.btt.ui.Type
@@ -30,15 +32,23 @@ class MainActivity : ComponentActivity() {
                 when (val phase = App.phase) {
                     App.Phase.Loading -> {}
                     App.Phase.Ready -> Shell(onShown = ::reportFullyDrawn)
-                    is App.Phase.Failed -> Column(Modifier.safeDrawingPadding().padding(Space.S4), Arrangement.spacedBy(Space.S3)) {
-                        Text(stringResource(R.string.start_failed), style = Type.Heading)
-                        Text(phase.cause.message ?: phase.cause.toString(), color = Ink.DangerText)
-                        BttButton(stringResource(R.string.try_again), { App.start(this@MainActivity) })
+                    is App.Phase.ImportFailed -> Trouble(stringResource(R.string.import_failed), phase.cause) {
+                        BttButton(stringResource(R.string.start_without), { App.startWithoutImport(this@MainActivity) })
                     }
+                    is App.Phase.Failed -> Trouble(stringResource(R.string.start_failed), phase.cause)
                 }
             }
         }
     }
+
+    @Composable
+    private fun Trouble(title: String, cause: Throwable, more: @Composable () -> Unit = {}) =
+        Column(Modifier.safeDrawingPadding().padding(Space.S4), Arrangement.spacedBy(Space.S3)) {
+            Text(title, style = Type.Heading)
+            Text(cause.message ?: cause.toString(), color = Ink.DangerText)
+            BttButton(stringResource(R.string.try_again), { App.start(this@MainActivity) }, kind = ButtonKind.Primary)
+            more()
+        }
 
     override fun onStop() {
         super.onStop()
