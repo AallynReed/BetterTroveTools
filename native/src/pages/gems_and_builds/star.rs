@@ -656,7 +656,7 @@ fn summary_panel(state: &State) -> El<'_, Msg> {
     if let Some(c) = &state.chart {
         stats.extend(c.stat_names().into_iter().map(|n| Choice::new(n.clone(), t(&n))));
     }
-    let mut filter = column![row![container(choose(stats, &state.stat_filter, Msg::StatFilter)).width(Length::Fill), icon_button(Icon::Close, t("gems.star_chart.clear_stat_highlight"), (!state.stat_filter.is_empty()).then(|| Msg::StatFilter(String::new())))].spacing(S2).align_y(Alignment::Center)].spacing(S1);
+    let mut filter = column![row![choice_select(stats, &state.stat_filter, Length::Fill, Msg::StatFilter), icon_button(Icon::Close, t("gems.star_chart.clear_stat_highlight"), (!state.stat_filter.is_empty()).then(|| Msg::StatFilter(String::new())))].spacing(S2).align_y(Alignment::Center)].spacing(S1);
     if !state.stat_filter.is_empty() {
         filter = filter.push(label(format!("{}: {}", t("gems.star_chart.highlighted_nodes"), state.stat_marks.len())));
     }
