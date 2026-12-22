@@ -192,6 +192,13 @@ fn handle_bytes(h: &Handle) -> usize {
     }
 }
 
+/// Drops every decoded picture. Views queue what they need again when they are next drawn.
+pub fn clear() {
+    let mut store = STORE.0.lock();
+    store.slots.retain(|_, slot| !matches!(slot, Slot::Ready { .. } | Slot::Failed));
+    store.total = 0;
+}
+
 fn evict(store: &mut Store) {
     while store.total > BUDGET {
         let oldest = store.slots.iter().filter_map(|(k, s)| if let Slot::Ready { used, .. } = s { Some((*used, k.clone())) } else { None }).min();

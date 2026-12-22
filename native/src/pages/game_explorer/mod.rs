@@ -142,7 +142,7 @@ pub struct State {
 }
 
 impl State {
-    fn running(&self) -> bool {
+    pub fn running(&self) -> bool {
         self.loading || self.extracting || self.building || self.scanning
     }
 

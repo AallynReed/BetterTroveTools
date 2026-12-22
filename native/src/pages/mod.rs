@@ -55,6 +55,18 @@ macro_rules! pages {
         })*
 
         impl States {
+            /// Frees what the views keep in memory, for when the window is closed to the tray.
+            /// Pages with unsaved work or a job in flight keep their state.
+            pub fn release(&mut self) {
+                self.home = Default::default();
+                self.codexes = Default::default();
+                self.about = Default::default();
+                if !self.game_explorer.running() {
+                    self.game_explorer = Default::default();
+                }
+                self.mod_manager.release();
+            }
+
             pub fn update(&mut self, message: Message, cx: &mut Cx) -> Task<Message> {
                 match message { $(Message::$variant(m) => $module::update(&mut self.$module, m, cx).map(Message::$variant)),* }
             }

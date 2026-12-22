@@ -94,6 +94,14 @@ pub enum Message {
 }
 
 impl State {
+    /// Drops the downloaded catalogs; the installed list and any running job stay.
+    pub fn release(&mut self) {
+        self.hub = Default::default();
+        self.packs = Default::default();
+        self.ts = Default::default();
+        self.preview = None;
+    }
+
     fn browse(&mut self, s: Source) -> &mut browse::State {
         match s {
             Source::Hub => &mut self.hub,

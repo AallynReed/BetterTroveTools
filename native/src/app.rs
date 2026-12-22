@@ -103,6 +103,7 @@ pub enum Message {
     Times(clock::Msg),
     Hints,
     DismissQuickOpen,
+    Trim,
 }
 
 pub fn run(name: String, settings: Settings) -> iced::Result {
@@ -218,6 +219,10 @@ impl App {
         self.menu = None;
         self.palette = None;
         self.times = None;
+        self.confirm = None;
+        self.toasts.clear();
+        self.pages.release();
+        crate::ui::images::clear();
         self.apply_tray();
         let (title, body) = (self.name.clone(), tf("native.still_running", &[("name", &self.name)]));
         // A freshly shown tray icon drops balloons sent before the shell registers it.
@@ -496,10 +501,19 @@ impl App {
                 if self.shared.renderer.is_none() {
                     tasks.push(iced::system::information().map(Message::Info));
                 }
+                if let Some(delay) = tray_after() {
+                    tasks.push(core::after(delay).map(move |_| Message::CloseRequested(id)));
+                }
                 Task::batch(tasks)
             }
             Message::WindowHandle(h) => {
                 host::set_parent(h);
+                Task::none()
+            }
+            Message::Trim => {
+                if self.collapsed && self.window.is_none() {
+                    trim_memory();
+                }
                 Task::none()
             }
             Message::CloseRequested(id) => {
@@ -514,6 +528,9 @@ impl App {
                 if self.window == Some(id) {
                     self.window = None;
                     return self.leave_page();
+                }
+                if self.collapsed {
+                    return core::after(Duration::from_millis(1500)).map(|_| Message::Trim);
                 }
                 Task::none()
             }
@@ -1000,6 +1017,23 @@ fn window_event(event: iced::Event, status: iced::event::Status, _id: window::Id
         }
         _ => None,
     }
+}
+
+/// Hands the pages the closed window no longer touches back to the system.
+fn trim_memory() {
+    #[cfg(windows)]
+    unsafe {
+        use windows_sys::Win32::System::Threading::{GetCurrentProcess, SetProcessWorkingSetSize};
+        SetProcessWorkingSetSize(GetCurrentProcess(), usize::MAX, usize::MAX);
+    }
+}
+
+/// Debug builds close to the tray this long after the window opens: `BTT_NATIVE_TRAY_AFTER` in ms.
+fn tray_after() -> Option<Duration> {
+    if !cfg!(debug_assertions) {
+        return None;
+    }
+    std::env::var("BTT_NATIVE_TRAY_AFTER").ok().and_then(|v| v.parse().ok()).map(Duration::from_millis)
 }
 
 /// Debug builds can open on a page and tab: `BTT_NATIVE_PAGE=settings:notifications`.
