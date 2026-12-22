@@ -1,6 +1,7 @@
 package net.aallyn.btt
 
 import android.content.Context
+import androidx.annotation.Keep
 import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
@@ -17,6 +18,13 @@ object Core {
 
     /** Runs one btt-core command. Throws RuntimeException with core's message when it fails. */
     external fun call(name: String, args: String): String
+
+    private external fun download(label: String, url: String): ByteArray
+
+    /** Core calls this from any of its threads. The bridge finds it by name. */
+    @Keep
+    @Suppress("unused")
+    private fun push(name: String, args: String, keep: String) = App.receive(name, JSONArray(args), keep)
 
     @Synchronized
     fun start(context: Context) {
@@ -37,6 +45,9 @@ object Core {
     suspend fun done(name: String, vararg args: Any?) {
         envelope(name, args)
     }
+
+    /** GETs `url`, listed in the request log under `label`. */
+    suspend fun fetch(label: String, url: String): ByteArray = withContext(Dispatchers.IO) { download(label, url) }
 
     private suspend fun envelope(name: String, args: Array<out Any?>): JSONObject {
         val reply = JSONObject(raw(name, *args))

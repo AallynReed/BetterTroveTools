@@ -14,6 +14,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import net.aallyn.btt.calculators.CalculatorsModel
+import org.json.JSONArray
 import org.json.JSONObject
 
 /** State that outlives the activity. */
@@ -30,7 +31,13 @@ object App {
 
     var phase by mutableStateOf<Phase>(Phase.Loading)
         private set
+    var name = ""
+        private set
     var version = ""
+        private set
+    var author = ""
+        private set
+    var description = ""
         private set
 
     val calculators by lazy { CalculatorsModel(scope) }
@@ -49,7 +56,11 @@ object App {
                     shared.await()
                     Strings.load(app.assets, Settings.locale)
                 }
-                version = JSONObject(Core.raw("get_app_metadata")).getString("APP_VERSION")
+                val about = JSONObject(Core.raw("get_app_metadata"))
+                name = about.getString("APP_NAME")
+                version = about.getString("APP_VERSION")
+                author = about.getString("APP_AUTHOR")
+                description = about.getString("APP_DESCRIPTION")
                 Phase.Ready
             } catch (e: ImportException) {
                 android.util.Log.e("btt", "could not import the old data", e)
@@ -67,6 +78,17 @@ object App {
         scope.launch {
             WebImport.skip(app)
             start(app)
+        }
+    }
+
+    /** Something core sent on its own. Kept in the order core sent it. */
+    fun receive(name: String, args: JSONArray, keep: String) {
+        scope.launch(Dispatchers.Main) {
+            when (name) {
+                "add_external_request" -> Requests.started(keep, args.getString(0), args.getString(1))
+                "remove_external_request" -> Requests.finished(args.getJSONObject(0).getString("\$rid"), args.getBoolean(1))
+                else -> android.util.Log.w("btt", "nothing here takes $name yet")
+            }
         }
     }
 

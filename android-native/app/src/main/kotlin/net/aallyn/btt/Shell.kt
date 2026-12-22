@@ -59,6 +59,7 @@ import kotlinx.coroutines.launch
 import net.aallyn.btt.calculators.CalculatorsScreen
 import net.aallyn.btt.ui.Glyph
 import net.aallyn.btt.ui.GlyphIcon
+import net.aallyn.btt.ui.IconButton
 import net.aallyn.btt.ui.Ink
 import net.aallyn.btt.ui.LocalAccent
 import net.aallyn.btt.ui.Micro
@@ -153,11 +154,16 @@ private fun TopBar(title: String, onMenu: () -> Unit) {
 
 @Composable
 private fun Sidebar(visible: Boolean, current: Screen, onSelect: (Screen) -> Unit, modifier: Modifier = Modifier) {
+    var requestLog by rememberSaveable { mutableStateOf(false) }
     Column(modifier) {
-        Column(Modifier.padding(horizontal = Space.S4, vertical = Space.S3)) {
-            Text("Better Trove Tools", style = Type.Heading)
-            Text("v${App.version}", color = Ink.Muted, style = Type.Label)
+        Row(Modifier.padding(start = Space.S4, end = Space.S1, top = Space.S3, bottom = Space.S3), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(App.name, style = Type.Heading)
+                Text("v${App.version}", color = Ink.Muted, style = Type.Label)
+            }
+            IconButton(Glyph.List, t("app.external_request_log"), if (Requests.busy) LocalAccent.current else Ink.Muted) { requestLog = true }
         }
+        if (requestLog) RequestLog { requestLog = false }
         HorizontalDivider(color = Ink.Hairline)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(Space.S3), Arrangement.spacedBy(Space.S1)) {
             Screen.entries.forEach { NavItem(it.glyph, t(it.title), it == current) { onSelect(it) } }

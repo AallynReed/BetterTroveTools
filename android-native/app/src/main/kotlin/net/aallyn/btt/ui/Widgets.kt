@@ -38,6 +38,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -48,9 +49,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -58,6 +61,9 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import net.aallyn.btt.t
 import java.math.BigDecimal
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -101,6 +107,33 @@ fun BttButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, 
     ) {
         if (glyph != null) GlyphIcon(glyph, 16.dp, ink)
         Text(text, color = ink, fontWeight = if (primary) FontWeight.SemiBold else null)
+    }
+}
+
+/** An icon alone. The press area is 48dp whatever the drawing's size. */
+@Composable
+fun IconButton(glyph: Glyph, name: String, color: Color = Ink.Muted, onClick: () -> Unit) =
+    Box(Modifier.size(48.dp).clip(controlShape).clickable(role = Role.Button, onClick = onClick), Alignment.Center) { GlyphIcon(glyph, 18.dp, color, name) }
+
+/** The one dialog card: a title with a close button, a body that scrolls itself, and actions. */
+@Composable
+fun BttDialog(title: String, glyph: Glyph, onClose: () -> Unit, actions: @Composable () -> Unit = {}, content: @Composable ColumnScope.() -> Unit) {
+    val scaled = LocalDensity.current
+    Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false)) {
+        CompositionLocalProvider(LocalDensity provides scaled) {
+            Column(
+                Modifier.padding(Space.S3).widthIn(max = 720.dp).fillMaxWidth().heightIn(max = 640.dp).surface().padding(start = Space.S4, end = Space.S4, bottom = Space.S4, top = Space.S1),
+                Arrangement.spacedBy(Space.S2),
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(Space.S2), verticalAlignment = Alignment.CenterVertically) {
+                    GlyphIcon(glyph, 18.dp, LocalAccent.current)
+                    Text(title, Modifier.weight(1f).semantics { heading() }, style = Type.Heading)
+                    IconButton(Glyph.Close, t("common.close"), onClick = onClose)
+                }
+                Column(Modifier.weight(1f, fill = false), Arrangement.spacedBy(Space.S2), content = content)
+                actions()
+            }
+        }
     }
 }
 
