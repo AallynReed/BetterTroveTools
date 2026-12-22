@@ -59,7 +59,7 @@ object Core {
         reply
     }
 
-    /** Core reads plain files, so the bundled ones are copied out once per install or update. */
+    /** Core reads plain files, so the bundled ones are copied out once per install or update. Synced, or a power cut leaves them empty for good. */
     private fun unpackResources(context: Context): File {
         val installed = context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime
         val root = File(context.noBackupFilesDir, "core")
@@ -76,7 +76,12 @@ object Core {
     private fun copyAsset(context: Context, path: String, target: File) {
         val children = context.assets.list(path).orEmpty()
         if (children.isEmpty()) {
-            context.assets.open(path).use { from -> target.outputStream().use { from.copyTo(it) } }
+            context.assets.open(path).use { from ->
+                target.outputStream().use {
+                    from.copyTo(it)
+                    it.fd.sync()
+                }
+            }
             return
         }
         if (!target.mkdirs()) throw IOException("could not create $target")
