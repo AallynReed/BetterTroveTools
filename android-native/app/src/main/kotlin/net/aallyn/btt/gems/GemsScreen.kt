@@ -24,6 +24,7 @@ import org.json.JSONObject
 
 enum class GemsTab(val key: String, val glyph: Glyph, val title: String) {
     Builds("gem-builds", Glyph.Gem, "gems_and_builds.gem_builds"),
+    Star("star-chart", Glyph.Star, "common.star_chart"),
 }
 
 class GemsModel(scope: CoroutineScope) {
@@ -31,6 +32,7 @@ class GemsModel(scope: CoroutineScope) {
         private set
 
     val builds by lazy { BuildsModel(scope) }
+    val star by lazy { StarModel(scope) }
 
     fun select(next: GemsTab) {
         tab = next
@@ -59,6 +61,7 @@ fun GemsScreen(model: GemsModel, onShown: () -> Unit) {
             }
             when (model.tab) {
                 GemsTab.Builds -> BuildsScreen(model.builds)
+                GemsTab.Star -> StarScreen(model.star)
             }
         }
     }
