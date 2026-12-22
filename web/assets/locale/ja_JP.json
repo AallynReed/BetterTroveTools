@@ -445,7 +445,7 @@
         "gems.gem_simulator.gem_deleted": "ジェムを削除しました。",
         "nav.gems_and_builds": "ジェム &amp; ビルド",
         "gems.gem_simulator.gems_synced_with_backend": "ジェムをバックエンドと同期しました！",
-        "settings.general": "将軍",
+        "settings.general": "一般",
         "gems.gem_simulator.generate_random_gem": "ランダムジェムを生成",
         "calculators.geode_mastery": "ジオードマスタリー",
         "allies.geode_mastery_val": "ジオードマスタリー {val}",
