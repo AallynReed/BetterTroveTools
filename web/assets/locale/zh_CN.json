@@ -6243,6 +6243,9 @@
         "魔寻": "",
         "魔法伤害": "",
         "Trove-BP is a free in-browser editor for Trove .blueprint voxel models, made by the Better Trove Tools developer.": "Trove-BP 是一款免费的浏览器内 Trove .blueprint 体素模型编辑器，由 Better Trove Tools 开发者制作。",
-        "Lumen-SWF is a free Flash SWF decompiler and editor written in Rust, made by the Better Trove Tools developer.": "Lumen-SWF 是一款用 Rust 编写的免费 Flash SWF 反编译器和编辑器，由 Better Trove Tools 开发者制作。"
+        "Lumen-SWF is a free Flash SWF decompiler and editor written in Rust, made by the Better Trove Tools developer.": "Lumen-SWF 是一款用 Rust 编写的免费 Flash SWF 反编译器和编辑器，由 Better Trove Tools 开发者制作。",
+        "Wild Trovian Mana": "游离寻宝魔力",
+        "News": "新闻",
+        "Uncategorized": "未分类"
     }
 }

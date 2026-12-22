@@ -79,7 +79,7 @@ internal fun SectionCard(model: HomeModel, section: Section, index: Int, count: 
     }
     Row(Modifier.bringIntoViewRequester(header), verticalAlignment = Alignment.CenterVertically) {
         Row(
-            Modifier.weight(1f).clip(controlShape).clickable(onClickLabel = t(if (folded) "native.home.expand" else "native.home.collapse"), role = Role.Button) { model.fold(section) }.heightIn(min = 48.dp),
+            Modifier.weight(1f).clip(controlShape).clickable(onClickLabel = t(if (folded) "native.home.expand" else "file_manager.collapse"), role = Role.Button) { model.fold(section) }.heightIn(min = 48.dp),
             Arrangement.spacedBy(Space.S2),
             Alignment.CenterVertically,
         ) {
@@ -88,8 +88,8 @@ internal fun SectionCard(model: HomeModel, section: Section, index: Int, count: 
             Text(t(title), Modifier.weight(1f).semantics { heading() }, style = Type.Heading)
         }
         if (count > 1) {
-            IconButton(Glyph.ArrowUp, t("native.home.move_up"), enabled = index > 0) { move(-1) }
-            IconButton(Glyph.ArrowDown, t("native.home.move_down"), enabled = index + 1 < count) { move(1) }
+            IconButton(Glyph.ArrowUp, t("manage.move_up"), enabled = index > 0) { move(-1) }
+            IconButton(Glyph.ArrowDown, t("manage.move_down"), enabled = index + 1 < count) { move(1) }
         }
     }
     if (!folded) {
@@ -139,7 +139,7 @@ private fun StreamCard(media: Media, now: Long, onClick: () -> Unit) = PictureCa
     { RemotePicture(media.thumb, it, ContentScale.Crop) { Picture("no_preview.png", 72.dp) } },
     onClick,
     { corner ->
-        if (media.viewers != null) OnPicture("LIVE ${Dates.number(media.viewers)}", Ink.DangerText, corner)
+        if (media.viewers != null) OnPicture(t("native.home.live_viewers", "count" to Dates.number(media.viewers)), Ink.DangerText, corner)
         else if (media.published != null) OnPicture(Dates.ago(media.published, now), Ink.Text, corner)
     },
 ) {

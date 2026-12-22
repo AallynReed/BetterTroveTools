@@ -1,5 +1,6 @@
 package net.aallyn.btt.gems
 
+import net.aallyn.btt.t
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -19,7 +20,7 @@ fun JSONObject.sameGem(other: JSONObject?) = other != null && opt("id") == other
 /** The name and value of a gem's stat, or "Stat n" when it has none. */
 fun JSONObject.statAt(index: Int): Pair<String, Double?> {
     val held = optJSONArray("stat_values")?.optJSONObject(index)
-    val name = held?.keys()?.asSequence()?.firstOrNull() ?: return "Stat ${index + 1}" to null
+    val name = held?.keys()?.asSequence()?.firstOrNull() ?: return "${t("gems.gem_evaluator.stat")} ${index + 1}" to null
     return name to (held.opt(name) as? Number)?.toDouble()
 }
 

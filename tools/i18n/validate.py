@@ -12,6 +12,8 @@ Checks per locale:
   - junk flagger: ids/content keys that look like variable-baked paths / raw enums
     (the old auto-capture failure mode) are flagged.
   - completion: UI-only and content coverage per locale.
+  - native/locale (strings only the native apps use): stale ids, empty strings, token
+    parity, and every language covering the same ids.
 
 Exit code is non-zero if any ERROR is found (safe to wire into CI/pre-commit).
 
@@ -26,6 +28,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 LOCALE_DIR = ROOT / "web" / "assets" / "locale"
+NATIVE_DIR = ROOT / "native" / "locale"
 
 CODE_RE = re.compile(r"^[a-z]{2,3}_[A-Za-z]{2,4}$")
 TOKEN_RE = re.compile(r"\{(\w+)\}")
@@ -69,6 +72,26 @@ def looks_junky(key: str) -> bool:
     if " " not in s and re.fullmatch(r"[A-Z][A-Z0-9_]{1,5}", s):
         return True
     return False
+
+
+def check_native() -> int:
+    source = load(NATIVE_DIR / "en_US.json")["strings"]
+    files = {p.stem: load(p) for p in sorted(NATIVE_DIR.glob("*.json")) if p.stem != "en_US"}
+    translated = {cid for data in files.values() for cid in data["strings"]}
+    errors = 0
+    for loc in sorted({p.stem for p in LOCALE_DIR.glob("*.json") if is_locale_file(p)} - {"en_US"}):
+        strings = files.get(loc, {}).get("strings", {})
+        problems = [f"stale id [{cid}]" for cid in strings if cid not in source]
+        problems += [f"missing translation [{cid}]" for cid in sorted(translated) if not flatten_plural(strings.get(cid, ""))]
+        problems += [f"token mismatch [{cid}]" for cid, tr in strings.items()
+                     if cid in source and tokens(flatten_plural(tr)) != tokens(flatten_plural(source[cid]))]
+        if loc in files and files[loc].get("meta", {}).get("code") != loc:
+            problems.append("meta.code does not match the filename")
+        print(f"native {loc:8} {'ERROR' if problems else 'OK':5} {len(strings)}/{len(source)}")
+        for problem in problems:
+            print(f"    ERROR  {problem}")
+        errors += len(problems)
+    return errors
 
 
 def main() -> int:
@@ -170,6 +193,9 @@ def main() -> int:
             print(f"    ERROR  {e}")
         for w in local_warn:
             print(f"    warn   {w}")
+
+    print()
+    errors += check_native()
 
     print()
     print(f"{'PASS' if errors == 0 else 'FAIL'} - {errors} error(s), {warnings} warning(s)")

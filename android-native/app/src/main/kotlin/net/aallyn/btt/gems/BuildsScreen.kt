@@ -204,7 +204,7 @@ private fun Chart(model: BuildsModel) = Surface {
     }
     when (val chart = model.chart) {
         ChartCode.Empty -> {}
-        ChartCode.Parsing -> Text(t("native.loading"), color = Ink.Muted, style = Type.Label)
+        ChartCode.Parsing -> Text(t("file_manager.loading"), color = Ink.Muted, style = Type.Label)
         ChartCode.Invalid -> Row(horizontalArrangement = Arrangement.spacedBy(Space.S1), verticalAlignment = Alignment.CenterVertically) {
             GlyphIcon(Glyph.Warning, 14.dp, Ink.DangerText)
             Text(t("common.invalid_build_code"), color = Ink.DangerText, style = Type.Label)

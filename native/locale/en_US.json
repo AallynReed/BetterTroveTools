@@ -98,6 +98,7 @@
     "native.home.collapse": "Collapse",
     "native.home.expand": "Expand",
     "native.home.basic": "BASIC",
+    "native.home.live_viewers": "LIVE {count}",
     "native.blueprint.open_title": "Open a blueprint",
     "native.blueprint.open_body": "Drop a .blueprint file onto this tab, or pick one below.",
     "native.blueprint.choose_file": "Choose a file",

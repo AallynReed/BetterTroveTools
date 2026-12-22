@@ -15,12 +15,11 @@ import org.json.JSONObject
  * English text, and core hands back tokens for this side to resolve.
  */
 object Strings {
-    private class Table(val code: String, file: JSONObject) {
+    private class Table(val code: String, file: JSONObject, val native: JSONObject) {
         val strings: JSONObject = file.getJSONObject("strings")
         val content: JSONObject = file.getJSONObject("content")
         val label = label(code, file)
     }
-
 
     private val codePattern = Regex("[a-z]{2,3}_[A-Z]{2,4}")
     private lateinit var english: JSONObject
@@ -39,19 +38,21 @@ object Strings {
 
     private fun localeFile(code: String) = "locale/$code.json"
 
+    private fun nativeStrings(assets: AssetManager, code: String) = read(assets, "locale-native/$code.json").getJSONObject("strings")
+
     /** Reads what every language shares. Needs nothing from core, so it can run while core starts. */
     suspend fun prepare(assets: AssetManager) = withContext(Dispatchers.IO) {
         val ids = read(assets, localeFile("_ui_ids"))
         english = ids.getJSONObject("en")
         byNorm = ids.getJSONObject("byNorm")
-        native = read(assets, "locale-native/en_US.json").getJSONObject("strings")
+        native = nativeStrings(assets, "en_US")
     }
 
     /** Switches the language. A code this app does not ship shows English. */
     suspend fun load(assets: AssetManager, code: String) {
         val loaded = withContext(Dispatchers.IO) {
             val known = if (code in codes(assets)) code else "en_US"
-            Table(known, read(assets, localeFile(known)))
+            Table(known, read(assets, localeFile(known)), nativeStrings(assets, known))
         }
         table = loaded
         applyLocale()
@@ -86,7 +87,7 @@ object Strings {
 
     private fun resolve(token: String): Any {
         val table = table ?: return token
-        native.opt(token)?.let { return it }
+        (table.native.opt(token) ?: native.opt(token))?.let { return it }
         val id = if (english.has(token)) token else byNorm.opt(decodeEntities(token).trim()) as? String
         if (id != null) {
             table.strings.opt(id)?.takeIf(::present)?.let { return it }

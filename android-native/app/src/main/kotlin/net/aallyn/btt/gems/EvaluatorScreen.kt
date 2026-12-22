@@ -81,7 +81,7 @@ fun EvaluatorScreen(model: EvaluatorModel) {
         Column(Modifier.padding(Space.Surface), Arrangement.spacedBy(Space.S3)) {
             val failure = model.failure
             if (failure == null) {
-                Text(t("native.loading"), color = Ink.Muted)
+                Text(t("file_manager.loading"), color = Ink.Muted)
             } else {
                 Text(failure, color = Ink.DangerText)
                 BttButton(t("common.retry"), model::open)

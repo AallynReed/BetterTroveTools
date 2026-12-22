@@ -279,7 +279,7 @@ private fun StarChart(model: CalculatorsModel, results: Results) {
 private fun StarStatus(model: CalculatorsModel, results: Results) {
     when (val star = model.star) {
         Star.Empty -> {}
-        Star.Parsing -> Text(t("native.loading"), color = Ink.Muted, style = Type.Label)
+        Star.Parsing -> Text(t("file_manager.loading"), color = Ink.Muted, style = Type.Label)
         Star.Invalid -> Row(horizontalArrangement = Arrangement.spacedBy(Space.S1), verticalAlignment = Alignment.CenterVertically) {
             GlyphIcon(Glyph.Warning, 14.dp, Ink.DangerText)
             Text(t("common.invalid_build_code"), color = Ink.DangerText, style = Type.Label)
