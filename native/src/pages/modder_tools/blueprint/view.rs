@@ -273,7 +273,8 @@ fn left(state: &State) -> El<'_> {
                 button(Kind::Secondary, None, t(if state.mask.out { "native.blueprint.working_outside" } else { "native.blueprint.working_inside" }), Some(w(Message::SelOut(!state.mask.out)))),
                 button(Kind::Ghost, None, t("native.blueprint.clear"), Some(w(Message::SelClear))),
             ]
-            .spacing(S2),
+            .spacing(S2)
+            .wrap(),
             nudges(None, Message::Nudge),
             checkbox(t("native.blueprint.leave_copy"), state.copy_behind, |on| w(Message::CopyBehind(on))),
         ]
@@ -688,7 +689,7 @@ fn centre(state: &State) -> El<'_> {
         meta.push_str(&tf("native.blueprint.was", &[("count", &d.stats.voxels.to_string())]));
     }
     meta.push_str(&tf("native.blueprint.meta_size", &[("version", &d.version.to_string()), ("x", &d.size[0].to_string()), ("y", &d.size[1].to_string()), ("z", &d.size[2].to_string())]));
-    bar = bar.push(label(meta).color(MUTED).width(Length::Fill));
+    bar = bar.push(Space::new().width(Length::Fill));
     if state.project && state.docs.len() > 1 {
         bar = bar.push(button(if state.isolate { Kind::Primary } else { Kind::Ghost }, Some(Icon::Expand), t(if state.isolate { "native.blueprint.show_whole" } else { "native.blueprint.this_part_only" }), Some(w(Message::Isolate(!state.isolate)))));
     } else if state.stacked() {
@@ -722,7 +723,7 @@ fn centre(state: &State) -> El<'_> {
         .height(Length::Fill)
         .style(|_| container::Style { background: Some(Background::Color(PAGE)), ..Default::default() })
         .clip(true);
-    let mut col = column![bar, view].spacing(S2);
+    let mut col = column![column![bar, label(meta).color(MUTED)].spacing(S1), view].spacing(S2);
     if state.anim.on {
         col = col.push(anim_bar(state));
     }
