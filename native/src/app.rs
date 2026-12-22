@@ -239,6 +239,9 @@ impl App {
         let mut cx = Cx::new(&self.shared);
         let task = self.pages.closed(old, &mut cx).map(Message::Page);
         let actions = cx.actions;
+        if matches!(old, Page::Home | Page::Codexes) {
+            crate::ui::images::clear();
+        }
         Task::batch([task, self.apply(actions)])
     }
 

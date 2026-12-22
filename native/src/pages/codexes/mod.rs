@@ -38,6 +38,8 @@ struct Slot {
     loaded: Option<Loaded>,
     error: Option<String>,
     stale: bool,
+    /// Freed when the page was left: the next load keeps the scroll and the active result.
+    resume: bool,
 }
 
 #[derive(Debug, Default)]
@@ -397,7 +399,19 @@ fn save(cx: &mut Cx, prefs: Vec<(String, Value)>, last_path: Option<String>) {
     }
 }
 
-pub fn closed(_state: &mut State, _cx: &mut Cx) -> Task<Message> {
+/// Leaving the page frees the datasets; filters, tab and scroll stay for the way back.
+pub fn closed(state: &mut State, _cx: &mut Cx) -> Task<Message> {
+    for slot in &mut state.slots {
+        if slot.loaded.take().is_some() || slot.loading {
+            slot.seq += 1;
+            slot.loading = false;
+            slot.resume = true;
+        }
+    }
+    for view in &mut state.views {
+        view.shown = Default::default();
+    }
+    state.detail = None;
     Task::none()
 }
 
@@ -605,6 +619,12 @@ pub fn update(state: &mut State, message: Message, cx: &mut Cx) -> Task<Message>
                     crate::log::warn("codexes", format!("{}: {e}", d.endpoint()));
                     slot.error = Some(e);
                 }
+            }
+            if std::mem::take(&mut state.slots[d.index()].resume) {
+                for codex in Codex::ALL.into_iter().filter(|x| x.data() == d) {
+                    state.refilter(codex);
+                }
+                return Task::none();
             }
             let mut tasks = Vec::new();
             for codex in Codex::ALL.into_iter().filter(|x| x.data() == d) {

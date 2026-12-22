@@ -480,14 +480,11 @@ fn media_streams(r: Result<Vec<api::Stream>, String>) -> Result<Vec<Media>, Stri
 
 /// Home left the screen: stop the minute tick and drop feeds still in flight, as home.js does
 /// on unmount. A dropped feed refetches next time Home opens.
+/// Leaving Home frees what it loaded; it loads again on the way back.
 pub fn closed(state: &mut State, _cx: &mut Cx) -> Task<Message> {
-    state.tick_seq += 1;
-    state.ticking = false;
-    let s = &*state;
-    let in_flight = [s.youtube.loading, s.twitch.loading, s.bilibili.loading, s.events.loading, s.news.loading, s.giveaways.loading, s.upcoming.loading, s.ended.loading, s.activity.loading];
-    if in_flight.contains(&true) {
-        state.last_refresh = None;
-    }
+    let tick_seq = state.tick_seq + 1;
+    *state = State::default();
+    state.tick_seq = tick_seq;
     api::cancel_fetches().map(Message::Started)
 }
 
