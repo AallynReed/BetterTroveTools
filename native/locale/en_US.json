@@ -6,6 +6,10 @@
   "strings": {
     "native.about.contributions": "{login} ({count} contributions)",
     "native.about.supporters_failed": "Failed to load supporters.",
+    "native.gems.tap_a_build": "Tap a build to see its full stats and copy them.",
+    "native.more_info": "More info",
+    "native.previous_page": "Previous page",
+    "native.next_page": "Next page",
     "native.time.in_minutes": {
       "one": "in {count} minute",
       "other": "in {count} minutes"

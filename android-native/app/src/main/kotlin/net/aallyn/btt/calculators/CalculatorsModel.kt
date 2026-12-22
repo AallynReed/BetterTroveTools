@@ -10,6 +10,7 @@ import kotlinx.coroutines.launch
 import net.aallyn.btt.Core
 import net.aallyn.btt.Notices
 import net.aallyn.btt.Settings
+import net.aallyn.btt.gems.starChartTemplates
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -133,8 +134,7 @@ class CalculatorsModel(private val scope: CoroutineScope) {
     fun refreshTemplates() {
         scope.launch {
             try {
-                val saved = Core.request("get_star_chart_templates")
-                templates = saved.keys().asSequence().map { it to saved.getString(it) }.toList()
+                templates = starChartTemplates()
                 template = templates.firstOrNull { code.isNotEmpty() && it.second == code }?.first.orEmpty()
             } catch (e: CancellationException) {
                 throw e

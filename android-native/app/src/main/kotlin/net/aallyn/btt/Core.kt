@@ -39,20 +39,21 @@ object Core {
     suspend fun raw(name: String, vararg args: Any?): String = withContext(Dispatchers.IO) { call(name, JSONArray(args.toList()).toString()) }
 
     /** A command's `data`. Throws when core reports a failure. */
-    suspend fun request(name: String, vararg args: Any?): JSONObject = envelope(name, args).getJSONObject("data")
+    suspend fun request(name: String, vararg args: Any?): JSONObject = reply(name, *args).getJSONObject("data")
 
     /** A command that answers only whether it worked. */
     suspend fun done(name: String, vararg args: Any?) {
-        envelope(name, args)
+        reply(name, *args)
     }
 
     /** GETs `url`, listed in the request log under `label`. */
     suspend fun fetch(label: String, url: String): ByteArray = withContext(Dispatchers.IO) { download(label, url) }
 
-    private suspend fun envelope(name: String, args: Array<out Any?>): JSONObject {
-        val reply = JSONObject(raw(name, *args))
+    /** A command's whole envelope, for one whose `data` is not an object. Throws when core reports a failure. */
+    suspend fun reply(name: String, vararg args: Any?): JSONObject = withContext(Dispatchers.IO) {
+        val reply = JSONObject(call(name, JSONArray(args.toList()).toString()))
         if (!reply.getBoolean("success")) throw CoreException("$name: ${reply.optString("error").ifEmpty { reply.optString("code") }}")
-        return reply
+        reply
     }
 
     /** Core reads plain files, so the bundled ones are copied out once per install or update. */

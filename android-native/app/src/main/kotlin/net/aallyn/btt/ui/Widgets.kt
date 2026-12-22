@@ -46,6 +46,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -86,20 +87,35 @@ fun Modifier.surface(edge: Color = Ink.Hairline): Modifier = clip(surfaceShape).
 fun Surface(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) =
     Column(modifier.fillMaxWidth().surface().padding(Space.Surface), Arrangement.spacedBy(Space.Control), content = content)
 
-enum class ButtonKind { Primary, Secondary }
+enum class ButtonKind { Primary, Secondary, Danger }
 
 @Composable
-fun BttButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, glyph: Glyph? = null, kind: ButtonKind = ButtonKind.Secondary) {
+fun BttButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, glyph: Glyph? = null, kind: ButtonKind = ButtonKind.Secondary, enabled: Boolean = true) {
     val primary = kind == ButtonKind.Primary
     val accent = LocalAccent.current
-    val ink = if (primary) inkOn(accent) else Ink.Text
+    val ink = when (kind) {
+        ButtonKind.Primary -> inkOn(accent)
+        ButtonKind.Secondary -> Ink.Text
+        ButtonKind.Danger -> Ink.DangerText
+    }
+    val fill = when (kind) {
+        ButtonKind.Primary -> accent
+        ButtonKind.Secondary -> Ink.Raised
+        ButtonKind.Danger -> Ink.Danger.copy(alpha = 0.16f)
+    }
+    val edge = when (kind) {
+        ButtonKind.Primary -> Color.Transparent
+        ButtonKind.Secondary -> Ink.Hairline
+        ButtonKind.Danger -> Ink.Danger.copy(alpha = 0.45f)
+    }
     Row(
         modifier
             .minimumInteractiveComponentSize()
+            .alpha(if (enabled) 1f else 0.45f)
             .clip(controlShape)
-            .background(if (primary) accent else Ink.Raised)
-            .border(1.dp, if (primary) Color.Transparent else Ink.Hairline, controlShape)
-            .clickable(role = Role.Button, onClick = onClick)
+            .background(fill)
+            .border(1.dp, edge, controlShape)
+            .clickable(enabled, role = Role.Button, onClick = onClick)
             .heightIn(min = ControlHeight)
             .padding(horizontal = if (primary) 20.dp else 12.dp, vertical = 6.dp),
         Arrangement.spacedBy(Space.S2),
@@ -112,8 +128,8 @@ fun BttButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, 
 
 /** An icon alone. The press area is 48dp whatever the drawing's size. */
 @Composable
-fun IconButton(glyph: Glyph, name: String, color: Color = Ink.Muted, onClick: () -> Unit) =
-    Box(Modifier.size(48.dp).clip(controlShape).clickable(role = Role.Button, onClick = onClick), Alignment.Center) { GlyphIcon(glyph, 18.dp, color, name) }
+fun IconButton(glyph: Glyph, name: String, color: Color = Ink.Muted, enabled: Boolean = true, onClick: () -> Unit) =
+    Box(Modifier.size(48.dp).alpha(if (enabled) 1f else 0.4f).clip(controlShape).clickable(enabled, role = Role.Button, onClick = onClick), Alignment.Center) { GlyphIcon(glyph, 18.dp, color, name) }
 
 /** The one dialog card: a title with a close button, a body that scrolls itself, and actions. */
 @Composable
@@ -262,6 +278,7 @@ fun FieldBox(
 fun Select(name: String, options: List<Pair<String, String>>, selected: String, onSelect: (String) -> Unit, modifier: Modifier = Modifier) {
     var open by remember { mutableStateOf(false) }
     val accent = LocalAccent.current
+    val scaled = LocalDensity.current
     Box(modifier) {
         Row(
             Modifier
@@ -281,14 +298,16 @@ fun Select(name: String, options: List<Pair<String, String>>, selected: String, 
             GlyphIcon(Glyph.ChevronDown, 14.dp, Ink.Muted)
         }
         DropdownMenu(open, { open = false }, Modifier.widthIn(min = 200.dp), shape = controlShape, containerColor = Ink.Panel, border = androidx.compose.foundation.BorderStroke(1.dp, Ink.Hairline)) {
-            options.forEach { (key, caption) ->
-                DropdownMenuItem(
-                    text = { Text(caption, style = Type.Body, color = if (key == selected) accent else Ink.Text) },
-                    onClick = {
-                        open = false
-                        onSelect(key)
-                    },
-                )
+            CompositionLocalProvider(LocalDensity provides scaled) {
+                options.forEach { (key, caption) ->
+                    DropdownMenuItem(
+                        text = { Text(caption, style = Type.Body, color = if (key == selected) accent else Ink.Text) },
+                        onClick = {
+                            open = false
+                            onSelect(key)
+                        },
+                    )
+                }
             }
         }
     }

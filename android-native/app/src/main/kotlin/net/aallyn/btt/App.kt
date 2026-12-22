@@ -15,6 +15,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import net.aallyn.btt.about.AboutModel
 import net.aallyn.btt.calculators.CalculatorsModel
+import net.aallyn.btt.gems.GemsModel
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -42,6 +43,7 @@ object App {
         private set
 
     val calculators by lazy { CalculatorsModel(scope) }
+    val gems by lazy { GemsModel(scope) }
     val about by lazy { AboutModel(scope) }
 
     fun start(context: Context) {

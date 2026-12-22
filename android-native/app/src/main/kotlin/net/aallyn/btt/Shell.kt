@@ -59,6 +59,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import net.aallyn.btt.about.AboutScreen
 import net.aallyn.btt.calculators.CalculatorsScreen
+import net.aallyn.btt.gems.GemsScreen
 import net.aallyn.btt.ui.Glyph
 import net.aallyn.btt.ui.GlyphIcon
 import net.aallyn.btt.ui.IconButton
@@ -72,6 +73,7 @@ import net.aallyn.btt.ui.Type
 
 enum class Screen(val title: String, val glyph: Glyph) {
     Calculators("nav.calculators", Glyph.Calculator),
+    Gems("nav.gems_and_builds", Glyph.Gem),
     About("nav.about", Glyph.Heart),
 }
 
@@ -92,6 +94,7 @@ fun Shell(onShown: () -> Unit) {
             Box(modifier) {
                 when (screen) {
                     Screen.Calculators -> CalculatorsScreen(App.calculators, onShown)
+                    Screen.Gems -> GemsScreen(App.gems, onShown)
                     Screen.About -> AboutScreen(App.about, onShown)
                 }
                 NoticeBar(Modifier.align(Alignment.BottomCenter))
