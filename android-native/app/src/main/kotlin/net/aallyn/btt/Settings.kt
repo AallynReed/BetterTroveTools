@@ -42,6 +42,8 @@ object Settings {
         publish()
     }
 
+    fun has(key: String): Boolean = raw.has(key)
+
     fun pref(key: String): Any? = raw.optJSONObject("ui_preferences")?.opt(key)
 
     fun flag(key: String, default: Boolean): Boolean = revision.let { raw.opt(key) as? Boolean ?: default }

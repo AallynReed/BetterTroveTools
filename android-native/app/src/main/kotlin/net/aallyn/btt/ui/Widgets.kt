@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -135,10 +136,10 @@ fun IconButton(glyph: Glyph, name: String, color: Color = Ink.Muted, enabled: Bo
 @Composable
 fun BttDialog(title: String, glyph: Glyph, onClose: () -> Unit, maxHeight: Dp = 640.dp, actions: @Composable () -> Unit = {}, content: @Composable ColumnScope.() -> Unit) {
     val scaled = LocalDensity.current
-    Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false)) {
+    Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         CompositionLocalProvider(LocalDensity provides scaled) {
             Column(
-                Modifier.padding(Space.S3).widthIn(max = 720.dp).fillMaxWidth().heightIn(max = maxHeight).surface().padding(start = Space.S4, end = Space.S4, bottom = Space.S4, top = Space.S1),
+                Modifier.safeDrawingPadding().padding(Space.S3).widthIn(max = 720.dp).fillMaxWidth().heightIn(max = maxHeight).surface().padding(start = Space.S4, end = Space.S4, bottom = Space.S4, top = Space.S1),
                 Arrangement.spacedBy(Space.S2),
             ) {
                 Row(horizontalArrangement = Arrangement.spacedBy(Space.S2), verticalAlignment = Alignment.CenterVertically) {
@@ -247,6 +248,7 @@ fun FieldBox(
     invalid: Boolean = false,
     source: MutableInteractionSource = remember { MutableInteractionSource() },
     keyboard: KeyboardType = KeyboardType.Text,
+    lines: Int = 1,
 ) {
     val accent = LocalAccent.current
     val focus = LocalFocusManager.current
@@ -257,17 +259,18 @@ fun FieldBox(
         onChange,
         modifier,
         textStyle = Type.Body.copy(color = Ink.Text),
-        singleLine = true,
+        singleLine = lines == 1,
+        minLines = lines,
         cursorBrush = SolidColor(accent),
         interactionSource = source,
-        keyboardOptions = KeyboardOptions(keyboardType = keyboard, imeAction = ImeAction.Done),
+        keyboardOptions = KeyboardOptions(keyboardType = keyboard, imeAction = if (lines == 1) ImeAction.Done else ImeAction.Default),
         keyboardActions = KeyboardActions { focus.clearFocus() },
     ) { inner ->
         Box(
             Modifier.clip(controlShape).background(Ink.Page).border(1.dp, edge, controlShape).heightIn(min = 40.dp).padding(horizontal = 10.dp, vertical = 8.dp),
-            Alignment.CenterStart,
+            if (lines == 1) Alignment.CenterStart else Alignment.TopStart,
         ) {
-            if (value.isEmpty()) Text(placeholder, color = Ink.Placeholder, maxLines = 1)
+            if (value.isEmpty()) Text(placeholder, color = Ink.Placeholder, maxLines = lines)
             inner()
         }
     }

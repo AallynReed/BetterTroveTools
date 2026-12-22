@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -55,16 +56,24 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleStartEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import net.aallyn.btt.about.AboutScreen
 import net.aallyn.btt.calculators.CalculatorsScreen
+import net.aallyn.btt.clock.GlobalTimes
+import net.aallyn.btt.clock.ServerClock
+import net.aallyn.btt.feedback.FeedbackDialog
 import net.aallyn.btt.gems.GemsScreen
 import net.aallyn.btt.home.HomeModel
 import net.aallyn.btt.home.HomeScreen
 import net.aallyn.btt.settings.SettingsScreen
 import net.aallyn.btt.settings.SettingsTab
+import net.aallyn.btt.ui.BttButton
+import net.aallyn.btt.ui.ButtonKind
 import net.aallyn.btt.ui.Glyph
 import net.aallyn.btt.ui.GlyphIcon
 import net.aallyn.btt.ui.IconButton
@@ -85,11 +94,17 @@ enum class Screen(val key: String, val title: String, val glyph: Glyph) {
     About("about", "nav.about", Glyph.Heart),
 }
 
+private const val DOCS = "https://trove.aallyn.net/documentation"
+private const val LOG_HINT = "hint_request_log_v1"
 private val WIDE = 900.dp
+
+/** What the menu opens over the page. */
+private enum class Panel { Requests, Feedback, Times }
 
 @Composable
 fun Shell(onShown: () -> Unit) {
     var screen by rememberSaveable { mutableStateOf(Screen.Home) }
+    var panel by rememberSaveable { mutableStateOf<Panel?>(null) }
     val drawer = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
 
@@ -103,6 +118,26 @@ fun Shell(onShown: () -> Unit) {
         Core.live(true)
         onStopOrDispose { Core.live(false) }
     }
+    var shown by remember { mutableStateOf(false) }
+    val pageShown = {
+        shown = true
+        onShown()
+    }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(shown, lifecycle) { if (shown) lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { App.updates.watch() } }
+    LaunchedEffect(shown) {
+        if (!shown || Settings.pref(LOG_HINT) == "dismissed") return@LaunchedEffect
+        delay(900)
+        Settings.setPref(LOG_HINT, "dismissed")
+        Notices.show(t("app.the_requests_button_shows_every_external_035e62"), action = t("app.view") to { panel = Panel.Requests })
+    }
+
+    when (panel) {
+        Panel.Requests -> RequestLog { panel = null }
+        Panel.Feedback -> FeedbackDialog(App.feedback) { panel = null }
+        Panel.Times -> GlobalTimes { panel = null }
+        null -> {}
+    }
 
     BoxWithConstraints(Modifier.fillMaxSize().background(Ink.Page)) {
         val wide = maxWidth >= WIDE
@@ -110,13 +145,12 @@ fun Shell(onShown: () -> Unit) {
         val page: @Composable (Modifier) -> Unit = { modifier ->
             Box(modifier) {
                 when (screen) {
-                    Screen.Home -> HomeScreen(App.home, onShown, open)
-                    Screen.Calculators -> CalculatorsScreen(App.calculators, onShown)
-                    Screen.Gems -> GemsScreen(App.gems, onShown)
-                    Screen.Settings -> SettingsScreen(App.settings, onShown)
-                    Screen.About -> AboutScreen(App.about, onShown)
+                    Screen.Home -> HomeScreen(App.home, pageShown, open)
+                    Screen.Calculators -> CalculatorsScreen(App.calculators, pageShown)
+                    Screen.Gems -> GemsScreen(App.gems, pageShown)
+                    Screen.Settings -> SettingsScreen(App.settings, pageShown)
+                    Screen.About -> AboutScreen(App.about, pageShown)
                 }
-                NoticeBar(Modifier.align(Alignment.BottomCenter))
             }
         }
         if (wide) {
@@ -125,8 +159,9 @@ fun Shell(onShown: () -> Unit) {
                     true,
                     screen,
                     open,
-                    Modifier.width(260.dp).fillMaxHeight().background(Ink.Panel)
-                        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Start + WindowInsetsSides.Vertical)),
+                    { panel = it },
+                    Modifier.fillMaxHeight().background(Ink.Panel)
+                        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Start + WindowInsetsSides.Vertical)).width(280.dp),
                 )
                 VerticalDivider(color = Ink.Hairline)
                 page(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.End + WindowInsetsSides.Vertical)))
@@ -145,6 +180,10 @@ fun Shell(onShown: () -> Unit) {
                                 open(it)
                                 scope.launch { drawer.close() }
                             },
+                            {
+                                panel = it
+                                scope.launch { drawer.close() }
+                            },
                             Modifier.fillMaxSize(),
                         )
                     }
@@ -157,6 +196,7 @@ fun Shell(onShown: () -> Unit) {
                 }
             }
         }
+        NoticeBar(Modifier.align(Alignment.BottomCenter).safeDrawingPadding())
     }
 }
 
@@ -181,33 +221,43 @@ private fun TopBar(title: String, onMenu: () -> Unit) {
 }
 
 @Composable
-private fun Sidebar(visible: Boolean, current: Screen, onSelect: (Screen) -> Unit, modifier: Modifier = Modifier) {
-    var requestLog by rememberSaveable { mutableStateOf(false) }
-    Column(modifier) {
-        Row(Modifier.padding(start = Space.S4, end = Space.S1, top = Space.S3, bottom = Space.S3), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(App.name, style = Type.Heading)
-                Text("v${App.version}", color = Ink.Muted, style = Type.Label)
+private fun Sidebar(visible: Boolean, current: Screen, onSelect: (Screen) -> Unit, onPanel: (Panel) -> Unit, modifier: Modifier = Modifier) = Column(modifier) {
+    val context = LocalContext.current
+    Row(Modifier.padding(start = Space.S4, end = Space.S1, top = Space.S3, bottom = Space.S3), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(App.name, style = Type.Heading)
+            Text("v${App.version}", color = Ink.Muted, style = Type.Label)
+        }
+        IconButton(Glyph.Refresh, t("app.check_for_updates"), if (App.updates.checking) LocalAccent.current else Ink.Muted) { App.updates.checkNow() }
+        IconButton(Glyph.List, t("app.external_request_log"), if (Requests.busy) LocalAccent.current else Ink.Muted) { onPanel(Panel.Requests) }
+    }
+    HorizontalDivider(color = Ink.Hairline)
+    BoxWithConstraints(Modifier.weight(1f)) {
+        Column(Modifier.verticalScroll(rememberScrollState()).heightIn(min = maxHeight), Arrangement.SpaceBetween) {
+            Column(Modifier.padding(Space.S3), Arrangement.spacedBy(Space.S1)) {
+                Screen.entries.filter { it != Screen.About && it != Screen.Settings }.forEach { NavItem(it.glyph, t(it.title), it == current) { onSelect(it) } }
             }
-            IconButton(Glyph.List, t("app.external_request_log"), if (Requests.busy) LocalAccent.current else Ink.Muted) { requestLog = true }
-        }
-        if (requestLog) RequestLog { requestLog = false }
-        HorizontalDivider(color = Ink.Hairline)
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(Space.S3), Arrangement.spacedBy(Space.S1)) {
-            Screen.entries.filter { it != Screen.About && it != Screen.Settings }.forEach { NavItem(it.glyph, t(it.title), it == current) { onSelect(it) } }
-        }
-        HorizontalDivider(color = Ink.Hairline)
-        Row(Modifier.padding(start = Space.S3, end = Space.S3, top = Space.S2)) {
-            IconButton(Glyph.Bell, t("settings.notifications")) {
-                App.settings.select(SettingsTab.Notifications)
-                onSelect(Screen.Settings)
+            Column {
+                HorizontalDivider(color = Ink.Hairline)
+                Column(Modifier.padding(Space.S3), Arrangement.spacedBy(Space.S2)) {
+                    App.updates.found?.let { update ->
+                        BttButton(t("app.update_v_version", "version" to update.version.text), { context.openUrl(update.url) }, Modifier.fillMaxWidth(), Glyph.Download, ButtonKind.Primary)
+                    }
+                    Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
+                        IconButton(Glyph.Bell, t("settings.notifications")) {
+                            App.settings.select(SettingsTab.Notifications)
+                            onSelect(Screen.Settings)
+                        }
+                        IconButton(Screen.Settings.glyph, t(Screen.Settings.title), if (current == Screen.Settings) LocalAccent.current else Ink.Muted) { onSelect(Screen.Settings) }
+                        IconButton(Glyph.Book, t("nav.documentation")) { context.openUrl(DOCS) }
+                        IconButton(Glyph.Comment, t("feedback.button_title")) { onPanel(Panel.Feedback) }
+                    }
+                    NavItem(Screen.About.glyph, t("nav.donate"), current == Screen.About, Ink.Donate) { onSelect(Screen.About) }
+                    LanguagePicker(visible, Modifier)
+                    ServerClock(visible) { onPanel(Panel.Times) }
+                }
             }
-            IconButton(Screen.Settings.glyph, t(Screen.Settings.title), if (current == Screen.Settings) LocalAccent.current else Ink.Muted) { onSelect(Screen.Settings) }
         }
-        Box(Modifier.padding(start = Space.S3, end = Space.S3)) {
-            NavItem(Screen.About.glyph, t("nav.donate"), current == Screen.About, Ink.Donate) { onSelect(Screen.About) }
-        }
-        LanguagePicker(visible, Modifier.padding(Space.S3))
     }
 }
 
@@ -246,15 +296,23 @@ private fun LanguagePicker(visible: Boolean, modifier: Modifier) {
 private fun NoticeBar(modifier: Modifier) {
     val notice = Notices.current ?: return
     LaunchedEffect(notice) {
-        delay(if (notice.error) 8000 else 3000)
+        delay(if (notice.error) 8000 else if (notice.action != null) 7000 else 3000)
         Notices.dismiss(notice)
     }
     val hue = if (notice.error) Ink.Danger else Ink.Success
     val shape = RoundedCornerShape(Radius.Control)
-    Text(
-        notice.text,
+    Row(
         modifier.padding(Space.S4).clip(shape).background(Ink.Panel).background(hue.copy(alpha = 0.16f)).border(1.dp, hue.copy(alpha = 0.45f), shape)
-            .clickable { Notices.dismiss(notice) }.padding(horizontal = Space.S4, vertical = Space.S3).semantics { liveRegion = LiveRegionMode.Polite },
-        color = if (notice.error) Ink.DangerText else Ink.Success,
-    )
+            .clickable { Notices.dismiss(notice) }.padding(horizontal = Space.S4, vertical = if (notice.action == null) Space.S3 else Space.S1),
+        Arrangement.spacedBy(Space.S3),
+        Alignment.CenterVertically,
+    ) {
+        Text(notice.text, Modifier.weight(1f, fill = false).semantics { liveRegion = LiveRegionMode.Polite }, color = if (notice.error) Ink.DangerText else Ink.Success)
+        notice.action?.let { (name, run) ->
+            BttButton(name, {
+                Notices.dismiss(notice)
+                run()
+            })
+        }
+    }
 }

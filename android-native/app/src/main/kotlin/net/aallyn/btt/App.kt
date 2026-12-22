@@ -17,11 +17,13 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import net.aallyn.btt.about.AboutModel
 import net.aallyn.btt.calculators.CalculatorsModel
+import net.aallyn.btt.feedback.FeedbackModel
 import net.aallyn.btt.gems.GemsModel
 import net.aallyn.btt.home.HomeModel
 import net.aallyn.btt.reminders.Reminders
 import net.aallyn.btt.settings.SettingsModel
 import net.aallyn.btt.ui.Type
+import net.aallyn.btt.update.Updates
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -54,6 +56,8 @@ object App {
     val gems by lazy { GemsModel(scope) }
     val reminders by lazy { Reminders(appContext, scope) }
     val settings by lazy { SettingsModel() }
+    val feedback by lazy { FeedbackModel(scope) }
+    val updates by lazy { Updates(scope) }
     val about by lazy { AboutModel(scope) }
 
     fun start(context: Context) {
@@ -77,6 +81,7 @@ object App {
                 version = about.getString("APP_VERSION")
                 author = about.getString("APP_AUTHOR")
                 description = about.getString("APP_DESCRIPTION")
+                updates.seed()
                 reminders.sync()
                 Phase.Ready
             } catch (e: ImportException) {
@@ -118,15 +123,15 @@ object App {
     }
 }
 
-data class Notice(val text: String, val error: Boolean)
+data class Notice(val text: String, val error: Boolean, val action: Pair<String, () -> Unit>? = null)
 
 /** One short message over the page at a time, newest first. */
 object Notices {
     var current by mutableStateOf<Notice?>(null)
         private set
 
-    fun show(text: String, error: Boolean = false) {
-        current = Notice(text, error)
+    fun show(text: String, error: Boolean = false, action: Pair<String, () -> Unit>? = null) {
+        current = Notice(text, error, action)
     }
 
     fun dismiss(notice: Notice) {
