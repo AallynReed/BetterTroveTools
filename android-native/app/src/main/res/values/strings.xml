@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Only what has to show before the shared locale files can be read. -->
 <resources>
+    <string name="app_name">Better Trove Tools</string>
     <string name="start_failed">Better Trove Tools could not start.</string>
     <string name="import_failed">Your saved settings, gems and star charts could not be brought over from the previous version.</string>
     <string name="start_without">Start without them</string>
