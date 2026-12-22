@@ -37,7 +37,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -47,6 +47,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
@@ -92,6 +93,7 @@ fun Shell(onShown: () -> Unit) {
         if (wide) {
             Row(Modifier.fillMaxSize()) {
                 Sidebar(
+                    true,
                     screen,
                     { screen = it },
                     Modifier.width(260.dp).fillMaxHeight().background(Ink.Panel)
@@ -108,6 +110,7 @@ fun Shell(onShown: () -> Unit) {
                 drawerContent = {
                     ModalDrawerSheet(drawer, Modifier.width(280.dp), drawerShape = RectangleShape, drawerContainerColor = Ink.Panel, drawerContentColor = Ink.Text) {
                         Sidebar(
+                            drawer.targetValue == DrawerValue.Open,
                             screen,
                             {
                                 screen = it
@@ -149,7 +152,7 @@ private fun TopBar(title: String, onMenu: () -> Unit) {
 }
 
 @Composable
-private fun Sidebar(current: Screen, onSelect: (Screen) -> Unit, modifier: Modifier = Modifier) {
+private fun Sidebar(visible: Boolean, current: Screen, onSelect: (Screen) -> Unit, modifier: Modifier = Modifier) {
     Column(modifier) {
         Column(Modifier.padding(horizontal = Space.S4, vertical = Space.S3)) {
             Text("Better Trove Tools", style = Type.Heading)
@@ -160,7 +163,7 @@ private fun Sidebar(current: Screen, onSelect: (Screen) -> Unit, modifier: Modif
             Screen.entries.forEach { NavItem(it.glyph, t(it.title), it == current) { onSelect(it) } }
         }
         HorizontalDivider(color = Ink.Hairline)
-        LanguagePicker(Modifier.padding(Space.S3))
+        LanguagePicker(visible, Modifier.padding(Space.S3))
     }
 }
 
@@ -182,21 +185,16 @@ private fun NavItem(glyph: Glyph, name: String, on: Boolean, onClick: () -> Unit
 }
 
 @Composable
-private fun LanguagePicker(modifier: Modifier) {
-    val languages by produceState(emptyList<Pair<String, String>>()) {
-        value = try {
-            Strings.available()
-        } catch (e: java.io.IOException) {
-            Notices.show(e.message ?: e.toString(), error = true)
-            emptyList()
-        }
-    }
+private fun LanguagePicker(visible: Boolean, modifier: Modifier) {
+    val assets = LocalContext.current.assets
+    var languages by remember { mutableStateOf(emptyList<Pair<String, String>>()) }
+    LaunchedEffect(visible) { if (visible) languages = Strings.available(assets) }
     Column(modifier, Arrangement.spacedBy(Space.S1)) {
         Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
             Micro(t("app.language"))
             GlyphIcon(Glyph.Globe, 14.dp, Ink.Muted)
         }
-        Select(t("app.language"), languages, Strings.language, App::setLanguage, Modifier.fillMaxWidth())
+        Select(t("app.language"), languages.ifEmpty { listOf(Strings.current) }, Strings.language, { App.setLanguage(assets, it) }, Modifier.fillMaxWidth())
     }
 }
 

@@ -1,10 +1,10 @@
 package net.aallyn.btt
 
+import android.content.res.AssetManager
 import android.os.LocaleList
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import java.io.File
 import kotlin.math.abs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -15,7 +15,12 @@ import org.json.JSONObject
  * English text, and core hands back tokens for this side to resolve.
  */
 object Strings {
-    private class Table(val code: String, val strings: JSONObject, val content: JSONObject)
+    private class Table(val code: String, file: JSONObject) {
+        val strings: JSONObject = file.getJSONObject("strings")
+        val content: JSONObject = file.getJSONObject("content")
+        val label = label(code, file)
+    }
+
 
     private val codePattern = Regex("[a-z]{2,3}_[A-Z]{2,4}")
     private lateinit var english: JSONObject
@@ -23,24 +28,30 @@ object Strings {
     private lateinit var native: JSONObject
     private var table by mutableStateOf<Table?>(null)
 
+    private var shipped: List<Pair<String, String>>? = null
+
     val language: String get() = table?.code ?: "en_US"
 
-    private fun read(path: String) = JSONObject(File(Core.resources, path).readText())
+    /** The language in use as `(code, "name (percent)")`. */
+    val current: Pair<String, String> get() = language to table?.label.orEmpty()
 
-    private fun localeFile(code: String) = "web/assets/locale/$code.json"
+    private fun read(assets: AssetManager, path: String) = JSONObject(assets.open(path).use { it.readBytes().decodeToString() })
+
+    private fun localeFile(code: String) = "locale/$code.json"
+
+    /** Reads what every language shares. Needs nothing from core, so it can run while core starts. */
+    suspend fun prepare(assets: AssetManager) = withContext(Dispatchers.IO) {
+        val ids = read(assets, localeFile("_ui_ids"))
+        english = ids.getJSONObject("en")
+        byNorm = ids.getJSONObject("byNorm")
+        native = read(assets, "locale-native/en_US.json").getJSONObject("strings")
+    }
 
     /** Switches the language. A code this app does not ship shows English. */
-    suspend fun load(code: String) {
+    suspend fun load(assets: AssetManager, code: String) {
         val loaded = withContext(Dispatchers.IO) {
-            if (!::native.isInitialized) {
-                val ids = read(localeFile("_ui_ids"))
-                english = ids.getJSONObject("en")
-                byNorm = ids.getJSONObject("byNorm")
-                native = read("native/locale/en_US.json").getJSONObject("strings")
-            }
-            val shipped = code.takeIf { codePattern.matches(it) && File(Core.resources, localeFile(it)).isFile } ?: "en_US"
-            val file = read(localeFile(shipped))
-            Table(shipped, file.getJSONObject("strings"), file.getJSONObject("content"))
+            val known = if (code in codes(assets)) code else "en_US"
+            Table(known, read(assets, localeFile(known)))
         }
         table = loaded
         applyLocale()
@@ -52,17 +63,14 @@ object Strings {
     }
 
     /** The shipped languages as `(code, "name (percent)")`, English first. */
-    suspend fun available(): List<Pair<String, String>> = withContext(Dispatchers.IO) {
-        File(Core.resources, "web/assets/locale").listFiles().orEmpty()
-            .filter { codePattern.matches(it.nameWithoutExtension) && it.extension == "json" }
-            .map { file ->
-                val locale = JSONObject(file.readText())
-                val code = file.nameWithoutExtension
-                Triple(code, locale.getJSONObject("meta").getString("name"), if (code == "en_US") 100 else completion(locale))
-            }
-            .sortedWith(compareBy({ it.first != "en_US" }, { it.second }))
-            .map { (code, name, percent) -> code to "$name ($percent%)" }
-    }
+    suspend fun available(assets: AssetManager): List<Pair<String, String>> = shipped ?: withContext(Dispatchers.IO) {
+        codes(assets).map { it to label(it, read(assets, localeFile(it))) }.sortedWith(compareBy({ it.first != "en_US" }, { it.second }))
+    }.also { shipped = it }
+
+    private fun codes(assets: AssetManager) = assets.list("locale").orEmpty().map { it.removeSuffix(".json") }.filter(codePattern::matches)
+
+    private fun label(code: String, locale: JSONObject) =
+        "${locale.getJSONObject("meta").getString("name")} (${if (code == "en_US") 100 else completion(locale)}%)"
 
     /** Percent of strings that carry a translation, as core's `completion`. */
     private fun completion(locale: JSONObject): Int {
