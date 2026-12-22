@@ -83,7 +83,7 @@ private val translators = listOf(
 /** A line break inside a paragraph. The file is wrapped for 80 columns. */
 private val hardWrap = Regex("(?<!\\n)\\n(?!\\n)")
 
-private enum class Sheet { Changelog, License }
+private enum class Sheet { Changelog, License, OpenSource }
 
 @Composable
 fun AboutScreen(model: AboutModel, onShown: () -> Unit) {
@@ -119,6 +119,7 @@ fun AboutScreen(model: AboutModel, onShown: () -> Unit) {
     when (sheet) {
         Sheet.Changelog -> Changelog(model) { sheet = null }
         Sheet.License -> License(model) { sheet = null }
+        Sheet.OpenSource -> OpenSource { sheet = null }
         null -> {}
     }
 }
@@ -188,6 +189,7 @@ private fun Community(onShow: (Sheet) -> Unit) = Surface {
     Flow {
         BttButton(t("about.view_changelog"), { onShow(Sheet.Changelog) }, glyph = Glyph.List)
         BttButton(t("about.app_license_mit"), { onShow(Sheet.License) }, glyph = Glyph.File)
+        BttButton(t("native.open_source_licenses"), { onShow(Sheet.OpenSource) }, glyph = Glyph.Code)
         BttButton(t("about.github_repository"), { context.openUrl(REPO) }, glyph = Glyph.Branch)
         BttButton(t("about.join_discord_support"), { context.openUrl(DISCORD) }, glyph = Glyph.Discord)
     }
