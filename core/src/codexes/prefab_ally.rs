@@ -86,6 +86,17 @@ impl<T> Derived<T> {
         *self.0.lock() = Some((index.clone(), value.clone()));
         Ok(value)
     }
+
+    fn clear(&self) {
+        *self.0.lock() = None;
+    }
+}
+
+/// Drops what was derived from the game indexes; the next build derives it again.
+pub fn release_caches() {
+    PREFAB_INDEXES.clear();
+    BLUEPRINT_MAPS.clear();
+    *LANGUAGES.lock() = None;
 }
 
 /// `game_path / "prefabs"`, which must exist.

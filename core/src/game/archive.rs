@@ -7,8 +7,9 @@
 
 use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use std::time::SystemTime;
+use std::time::{Duration, Instant, SystemTime};
 
 use anyhow::{Context, Result};
 use md5::{Digest, Md5};
@@ -138,8 +139,47 @@ struct ArchiveCache {
 
 static ARCHIVES: Mutex<Option<ArchiveCache>> = Mutex::new(None);
 
+/// How long the inflated archives and parsed indexes outlive their last use.
+const CACHE_IDLE: Duration = Duration::from_secs(60);
+static LAST_USE: Mutex<Option<Instant>> = Mutex::new(None);
+static JANITOR: AtomicBool = AtomicBool::new(false);
+
+/// Marks the caches used and makes sure something will free them once they sit idle.
+fn touch_caches() {
+    *LAST_USE.lock() = Some(Instant::now());
+    if JANITOR.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let spawned = std::thread::Builder::new().name("archive-cache-janitor".into()).spawn(|| loop {
+        std::thread::sleep(Duration::from_secs(10));
+        let idle = LAST_USE.lock().is_none_or(|t| t.elapsed() >= CACHE_IDLE);
+        if idle {
+            release_caches();
+            JANITOR.store(false, Ordering::SeqCst);
+            // A use that raced the flag starts its own janitor; one that raced the release
+            // is caught here.
+            if LAST_USE.lock().is_some_and(|t| t.elapsed() < CACHE_IDLE) && !JANITOR.swap(true, Ordering::SeqCst) {
+                continue;
+            }
+            return;
+        }
+    });
+    if spawned.is_err() {
+        JANITOR.store(false, Ordering::SeqCst);
+    }
+}
+
+/// Drops the inflated archives, the parsed indexes and what the codexes derived from them.
+pub fn release_caches() {
+    *ARCHIVES.lock() = None;
+    *INDEXES.lock() = None;
+    #[cfg(feature = "codexes")]
+    crate::codexes::release_caches();
+}
+
 /// A whole inflated `.tfa`, cached by (path, mtime) so a patched archive is never served stale.
 pub fn read_archive_content(path: &Path) -> Result<Arc<Vec<u8>>> {
+    touch_caches();
     let mtime = std::fs::metadata(path).map(|m| mtime_ns(&m)).unwrap_or(0);
     let key = (path.to_path_buf(), mtime);
     if let Some(hit) = ARCHIVES.lock().as_ref().and_then(|c| c.map.get(&key).cloned()) {
@@ -195,6 +235,7 @@ static INDEXES: Mutex<Option<HashMap<PathBuf, (Signature, Arc<GameIndex>)>>> = M
 /// The parsed index of every `index.tfi` under `root`, reused until one changes
 /// (prefab_ally._load_index).
 pub fn load_index(root: &Path) -> Result<Arc<GameIndex>> {
+    touch_caches();
     let mut found: Signature = Vec::new();
     for tfi in find_index_files(root) {
         if let Ok(meta) = std::fs::metadata(&tfi) {

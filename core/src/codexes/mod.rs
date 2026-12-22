@@ -24,6 +24,7 @@ use anyhow::Result;
 
 use crate::Cmd;
 use cache::{BuildArgs, Codex, Dataset};
+pub use prefab_ally::release_caches;
 
 fn allies(a: &BuildArgs) -> Result<Dataset> {
     let extract_dir = a.extract_dir.clone().unwrap_or_else(|| "build/prefabs_pet".into());
