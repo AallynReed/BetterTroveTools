@@ -1,5 +1,6 @@
 package net.aallyn.btt.feedback
 
+import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -69,7 +70,8 @@ class FeedbackModel(private val scope: CoroutineScope) {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Outcome.Refused(e.reason)
+                Log.w("btt", "feedback: ${e.reason}")
+                Outcome.Refused(t("native.feedback_no_answer"))
             }
             sending = false
             val next = when (result) {

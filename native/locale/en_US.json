@@ -538,6 +538,7 @@
     "native.saturation": "Saturation",
     "native.brightness": "Brightness",
     "native.open_source_licenses": "Open source licenses",
+    "native.feedback_no_answer": "The server did not answer. Check your connection and try again.",
     "native.time_zone": "Time zone",
     "native.discord_style": "Discord style",
     "native.pick_date": "Pick a date",
