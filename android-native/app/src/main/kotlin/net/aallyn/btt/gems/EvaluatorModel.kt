@@ -14,6 +14,7 @@ import net.aallyn.btt.Core
 import net.aallyn.btt.CoreException
 import net.aallyn.btt.Notices
 import net.aallyn.btt.Settings
+import net.aallyn.btt.reason
 import net.aallyn.btt.t
 import org.json.JSONArray
 import org.json.JSONObject
@@ -246,7 +247,7 @@ class EvaluatorModel(private val scope: CoroutineScope) {
 
     private fun keepHistory() = Settings.setPref(HISTORY_KEY, JSONArray(history))
 
-    private fun problem(key: String, e: Exception) = Notices.show(t(key, "error" to (e.message ?: e.toString())), error = true)
+    private fun problem(key: String, e: Exception) = Notices.show(t(key, "error" to e.reason), error = true)
 
     companion object {
         const val LIGHT = 7

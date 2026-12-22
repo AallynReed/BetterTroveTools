@@ -26,6 +26,7 @@ enum class GemsTab(val key: String, val glyph: Glyph, val title: String) {
     Builds("gem-builds", Glyph.Gem, "gems_and_builds.gem_builds"),
     Star("star-chart", Glyph.Star, "common.star_chart"),
     Evaluator("gem-evaluator", Glyph.Search, "common.gem_evaluator"),
+    Simulator("gem-simulator", Glyph.Cubes, "gems_and_builds.gem_simulator"),
 }
 
 class GemsModel(scope: CoroutineScope) {
@@ -35,6 +36,7 @@ class GemsModel(scope: CoroutineScope) {
     val builds by lazy { BuildsModel(scope) }
     val star by lazy { StarModel(scope) }
     val evaluator by lazy { EvaluatorModel(scope) }
+    val simulator by lazy { SimulatorModel(scope) }
 
     fun select(next: GemsTab) {
         tab = next
@@ -65,6 +67,7 @@ fun GemsScreen(model: GemsModel, onShown: () -> Unit) {
                 GemsTab.Builds -> BuildsScreen(model.builds)
                 GemsTab.Star -> StarScreen(model.star)
                 GemsTab.Evaluator -> EvaluatorScreen(model.evaluator)
+                GemsTab.Simulator -> SimulatorScreen(model.simulator)
             }
         }
     }

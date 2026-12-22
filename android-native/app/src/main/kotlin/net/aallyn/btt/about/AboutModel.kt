@@ -105,7 +105,7 @@ class AboutModel(private val scope: CoroutineScope) {
     private suspend fun kiwi(path: String, label: String): JSONObject {
         val reply = JSONObject(Core.raw("kiwi_request", "GET", path, null, t(label)))
         val status = reply.getInt("status")
-        if (status !in 200..299) throw CoreException("$path: HTTP $status")
+        if (status !in 200..299) throw CoreException(path, "HTTP $status")
         return JSONObject(reply.getString("body"))
     }
 

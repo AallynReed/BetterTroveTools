@@ -9,7 +9,10 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
-class CoreException(message: String) : Exception(message)
+class CoreException(command: String, val detail: String) : Exception("$command: $detail")
+
+/** What went wrong, for a message that already says what was being done. */
+val Exception.reason: String get() = (this as? CoreException)?.detail ?: message ?: toString()
 
 object Core {
     private var ready = false
@@ -52,7 +55,7 @@ object Core {
     /** A command's whole envelope, for one whose `data` is not an object. Throws when core reports a failure. */
     suspend fun reply(name: String, vararg args: Any?): JSONObject = withContext(Dispatchers.IO) {
         val reply = JSONObject(call(name, JSONArray(args.toList()).toString()))
-        if (!reply.getBoolean("success")) throw CoreException("$name: ${reply.optString("error").ifEmpty { reply.optString("code") }}")
+        if (!reply.getBoolean("success")) throw CoreException(name, reply.optString("error").ifEmpty { reply.optString("code") })
         reply
     }
 

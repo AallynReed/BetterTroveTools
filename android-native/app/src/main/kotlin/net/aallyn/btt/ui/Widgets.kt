@@ -131,14 +131,14 @@ fun BttButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, 
 fun IconButton(glyph: Glyph, name: String, color: Color = Ink.Muted, enabled: Boolean = true, onClick: () -> Unit) =
     Box(Modifier.size(48.dp).alpha(if (enabled) 1f else 0.4f).clip(controlShape).clickable(enabled, role = Role.Button, onClick = onClick), Alignment.Center) { GlyphIcon(glyph, 18.dp, color, name) }
 
-/** The one dialog card: a title with a close button, a body that scrolls itself, and actions. */
+/** The one dialog card: a title with a close button, a body, and actions. A body that can be long brings its own scrolling. */
 @Composable
-fun BttDialog(title: String, glyph: Glyph, onClose: () -> Unit, actions: @Composable () -> Unit = {}, content: @Composable ColumnScope.() -> Unit) {
+fun BttDialog(title: String, glyph: Glyph, onClose: () -> Unit, maxHeight: Dp = 640.dp, actions: @Composable () -> Unit = {}, content: @Composable ColumnScope.() -> Unit) {
     val scaled = LocalDensity.current
     Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false)) {
         CompositionLocalProvider(LocalDensity provides scaled) {
             Column(
-                Modifier.padding(Space.S3).widthIn(max = 720.dp).fillMaxWidth().heightIn(max = 640.dp).surface().padding(start = Space.S4, end = Space.S4, bottom = Space.S4, top = Space.S1),
+                Modifier.padding(Space.S3).widthIn(max = 720.dp).fillMaxWidth().heightIn(max = maxHeight).surface().padding(start = Space.S4, end = Space.S4, bottom = Space.S4, top = Space.S1),
                 Arrangement.spacedBy(Space.S2),
             ) {
                 Row(horizontalArrangement = Arrangement.spacedBy(Space.S2), verticalAlignment = Alignment.CenterVertically) {
