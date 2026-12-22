@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="start_failed">Better Trove Tools 无法启动。</string>
+    <string name="import_failed">无法从旧版本导入您保存的设置、宝石和星图。</string>
+    <string name="start_without">不导入直接启动</string>
+    <string name="no_browser">没有可以打开 %1$s 的应用。</string>
+    <string name="try_again">重试</string>
+    <string name="import_stopped">读取旧数据时网页视图已停止。</string>
+    <string name="import_no_answer">网页视图没有响应。</string>
+    <string name="import_no_settings">未找到旧设置。</string>
+    <string name="import_incomplete">未能完整导入：%1$s。</string>
+</resources>

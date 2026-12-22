@@ -37,7 +37,7 @@ object WebImport {
         try {
             val saved = withTimeout(20_000) { readStorage(context) }
             withContext(Dispatchers.IO) { File(context.filesDir, "old-web-storage.json").writeText(saved.toString()) }
-            store(saved)
+            store(context, saved)
             finish(context, "imported")
         } catch (e: Exception) {
             throw ImportException(e.message ?: e.toString(), e)
@@ -63,13 +63,13 @@ object WebImport {
                         }
 
                     override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
-                        if (waiting.isActive) waiting.resumeWithException(ImportException("The web view stopped while reading the old data."))
+                        if (waiting.isActive) waiting.resumeWithException(ImportException(context.getString(R.string.import_stopped)))
                         return true
                     }
                 }
                 web.loadDataWithBaseURL("https://localhost/", "<!doctype html><title></title>", "text/html", "utf-8", null)
             }
-            val text = JSONTokener(reply).nextValue() as? String ?: throw ImportException("The web view gave no answer.")
+            val text = JSONTokener(reply).nextValue() as? String ?: throw ImportException(context.getString(R.string.import_no_answer))
             val answer = JSONObject(text)
             answer.optJSONObject("ok") ?: throw ImportException(answer.optString("error"))
         } finally {
@@ -77,9 +77,13 @@ object WebImport {
         }
     }
 
-    private suspend fun store(saved: JSONObject) {
+    private suspend fun store(context: Context, saved: JSONObject) {
+        fun check(what: String, old: Any?, new: Any?) {
+            if (!same(old, new)) throw ImportException(context.getString(R.string.import_incomplete, what))
+        }
+
         // The old app wrote its settings on its first start, so without them the storage was not read.
-        if (!saved.has(SETTINGS)) throw ImportException("The old settings were not found.")
+        if (!saved.has(SETTINGS)) throw ImportException(context.getString(R.string.import_no_settings))
         val settings = JSONObject(saved.getString(SETTINGS))
         Core.request("save_settings", settings)
         val gems = saved.optString(GEMS).takeIf { it.isNotEmpty() }?.let(::JSONObject)
@@ -94,10 +98,6 @@ object WebImport {
         }
         if (gems != null) check("gems", gems, Core.request("load_gem_storage"))
         check("star charts", charts, Core.request("get_star_chart_templates"))
-    }
-
-    private fun check(what: String, old: Any?, new: Any?) {
-        if (!same(old, new)) throw ImportException("The old $what did not carry over whole.")
     }
 
     private fun same(a: Any?, b: Any?): Boolean = when {

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="start_failed">Better Trove Tools konnte nicht gestartet werden.</string>
+    <string name="import_failed">Deine gespeicherten Einstellungen, Edelsteine und Sternenkarten konnten nicht aus der vorherigen Version übernommen werden.</string>
+    <string name="start_without">Ohne sie starten</string>
+    <string name="no_browser">Keine App kann %1$s öffnen.</string>
+    <string name="try_again">Erneut versuchen</string>
+    <string name="import_stopped">Die Web-Ansicht wurde beim Lesen der alten Daten beendet.</string>
+    <string name="import_no_answer">Die Web-Ansicht hat nicht geantwortet.</string>
+    <string name="import_no_settings">Die alten Einstellungen wurden nicht gefunden.</string>
+    <string name="import_incomplete">Nicht alles wurde vollständig übernommen: %1$s.</string>
+</resources>

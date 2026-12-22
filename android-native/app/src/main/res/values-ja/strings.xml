@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="start_failed">Better Trove Tools を起動できませんでした。</string>
+    <string name="import_failed">保存済みの設定、ジェム、Star Chart を以前のバージョンから引き継げませんでした。</string>
+    <string name="start_without">引き継がずに開始</string>
+    <string name="no_browser">%1$s を開けるアプリがありません。</string>
+    <string name="try_again">再試行</string>
+    <string name="import_stopped">以前のデータの読み込み中に WebView が停止しました。</string>
+    <string name="import_no_answer">WebView から応答がありませんでした。</string>
+    <string name="import_no_settings">以前の設定が見つかりませんでした。</string>
+    <string name="import_incomplete">一部を完全に引き継げませんでした: %1$s。</string>
+</resources>

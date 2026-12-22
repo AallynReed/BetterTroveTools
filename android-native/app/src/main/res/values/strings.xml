@@ -7,4 +7,8 @@
     <string name="start_without">Start without them</string>
     <string name="no_browser">There is no app that can open %1$s.</string>
     <string name="try_again">Try again</string>
+    <string name="import_stopped">The web view stopped while reading the old data.</string>
+    <string name="import_no_answer">The web view gave no answer.</string>
+    <string name="import_no_settings">The old settings were not found.</string>
+    <string name="import_incomplete">Not everything carried over whole: %1$s.</string>
 </resources>

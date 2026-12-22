@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="start_failed">Better Trove Tools n\'a pas pu démarrer.</string>
+    <string name="import_failed">Vos paramètres, gemmes et cartes du ciel enregistrés n\'ont pas pu être repris de la version précédente.</string>
+    <string name="start_without">Démarrer sans</string>
+    <string name="no_browser">Aucune application ne peut ouvrir %1$s.</string>
+    <string name="try_again">Réessayer</string>
+    <string name="import_stopped">La vue web s\'est arrêtée pendant la lecture des anciennes données.</string>
+    <string name="import_no_answer">La vue web n\'a pas répondu.</string>
+    <string name="import_no_settings">Les anciens paramètres sont introuvables.</string>
+    <string name="import_incomplete">Tout n\'a pas été repris intégralement : %1$s.</string>
+</resources>

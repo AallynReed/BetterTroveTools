@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="start_failed">Better Trove Tools를 시작하지 못했습니다.</string>
+    <string name="import_failed">저장된 설정, 보석, Star Chart를 이전 버전에서 가져오지 못했습니다.</string>
+    <string name="start_without">가져오지 않고 시작</string>
+    <string name="no_browser">%1$s을(를) 열 수 있는 앱이 없습니다.</string>
+    <string name="try_again">다시 시도</string>
+    <string name="import_stopped">이전 데이터를 읽는 중에 웹 뷰가 중단되었습니다.</string>
+    <string name="import_no_answer">웹 뷰가 응답하지 않았습니다.</string>
+    <string name="import_no_settings">이전 설정을 찾을 수 없습니다.</string>
+    <string name="import_incomplete">일부를 완전히 가져오지 못했습니다: %1$s.</string>
+</resources>

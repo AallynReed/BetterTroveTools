@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="start_failed">No se pudo iniciar Better Trove Tools.</string>
+    <string name="import_failed">No se pudieron traer tus ajustes, gemas y cartas astrales guardados de la versión anterior.</string>
+    <string name="start_without">Iniciar sin ellos</string>
+    <string name="no_browser">No hay ninguna app que pueda abrir %1$s.</string>
+    <string name="try_again">Reintentar</string>
+    <string name="import_stopped">La vista web se detuvo al leer los datos antiguos.</string>
+    <string name="import_no_answer">La vista web no respondió.</string>
+    <string name="import_no_settings">No se encontraron los ajustes antiguos.</string>
+    <string name="import_incomplete">No todo se copió por completo: %1$s.</string>
+</resources>

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="start_failed">Не удалось запустить Better Trove Tools.</string>
+    <string name="import_failed">Не удалось перенести сохранённые настройки, гемы и Star Chart из предыдущей версии.</string>
+    <string name="start_without">Запустить без них</string>
+    <string name="no_browser">Нет приложения, которое может открыть %1$s.</string>
+    <string name="try_again">Попробовать ещё раз</string>
+    <string name="import_stopped">Веб-просмотр остановился при чтении старых данных.</string>
+    <string name="import_no_answer">Веб-просмотр не ответил.</string>
+    <string name="import_no_settings">Старые настройки не найдены.</string>
+    <string name="import_incomplete">Не всё перенесено полностью: %1$s.</string>
+</resources>
