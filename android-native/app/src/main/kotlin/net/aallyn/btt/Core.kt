@@ -3,8 +3,16 @@ package net.aallyn.btt
 import android.content.Context
 import java.io.File
 import java.io.IOException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+
+class CoreException(message: String) : Exception(message)
 
 object Core {
+    lateinit var resources: File
+        private set
     private var ready = false
 
     private external fun init(resourceDir: String, dataDir: String)
@@ -16,8 +24,19 @@ object Core {
     fun start(context: Context) {
         if (ready) return
         System.loadLibrary("btt_android")
-        init(unpackResources(context).path, File(context.filesDir, "data").path)
+        resources = unpackResources(context)
+        init(resources.path, File(context.filesDir, "data").path)
         ready = true
+    }
+
+    /** A command that answers with a bare value instead of an envelope. */
+    suspend fun raw(name: String, vararg args: Any?): String = withContext(Dispatchers.IO) { call(name, JSONArray(args.toList()).toString()) }
+
+    /** A command's `data`. Throws when core reports a failure. */
+    suspend fun request(name: String, vararg args: Any?): JSONObject {
+        val reply = JSONObject(raw(name, *args))
+        if (!reply.getBoolean("success")) throw CoreException("$name: ${reply.optString("error").ifEmpty { reply.optString("code") }}")
+        return reply.getJSONObject("data")
     }
 
     /** Core reads plain files, so the bundled ones are copied out once per install or update. */

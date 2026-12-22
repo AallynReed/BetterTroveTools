@@ -11,9 +11,15 @@ val jniLibs = file(
 )
 
 abstract class CoreAssets : DefaultTask() {
-    @get:InputDirectory
+    @get:Internal
+    abstract val repo: DirectoryProperty
+
+    @get:Input
+    abstract val folders: ListProperty<String>
+
+    @get:InputFiles
     @get:PathSensitive(PathSensitivity.RELATIVE)
-    abstract val source: DirectoryProperty
+    val sources: Provider<List<Directory>> get() = folders.map { all -> all.map { repo.get().dir(it) } }
 
     @get:OutputDirectory
     abstract val output: DirectoryProperty
@@ -24,14 +30,15 @@ abstract class CoreAssets : DefaultTask() {
     @TaskAction
     fun run() {
         files.sync {
-            from(source) { into("core/web/assets/data") }
+            folders.get().forEach { folder -> from(repo.dir(folder)) { into("core/$folder") } }
             into(output)
         }
     }
 }
 
 val coreAssets = tasks.register<CoreAssets>("coreAssets") {
-    source = rootProject.file("../web/assets/data")
+    repo = rootProject.file("..")
+    folders = listOf("web/assets/data", "web/assets/locale", "native/locale")
 }
 
 android {

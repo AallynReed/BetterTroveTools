@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Only what has to show before the shared locale files can be read. -->
+<resources>
+    <string name="app_name">BTT Native Proof</string>
+    <string name="start_failed">Better Trove Tools could not start.</string>
+    <string name="try_again">Try again</string>
+</resources>
