@@ -18,6 +18,7 @@ import kotlinx.coroutines.withContext
 import net.aallyn.btt.about.AboutModel
 import net.aallyn.btt.calculators.CalculatorsModel
 import net.aallyn.btt.gems.GemsModel
+import net.aallyn.btt.home.HomeModel
 import net.aallyn.btt.reminders.Reminders
 import net.aallyn.btt.settings.SettingsModel
 import net.aallyn.btt.ui.Type
@@ -48,6 +49,7 @@ object App {
     var description = ""
         private set
 
+    val home by lazy { HomeModel(scope) }
     val calculators by lazy { CalculatorsModel(scope) }
     val gems by lazy { GemsModel(scope) }
     val reminders by lazy { Reminders(appContext, scope) }
@@ -102,7 +104,7 @@ object App {
             when (name) {
                 "add_external_request" -> Requests.started(keep, args.getString(0), args.getString(1))
                 "remove_external_request" -> Requests.finished(args.getJSONObject(0).getString("\$rid"), args.getBoolean(1))
-                else -> android.util.Log.w("btt", "nothing here takes $name yet")
+                else -> if (!home.receive(name, args)) android.util.Log.w("btt", "nothing here takes $name yet")
             }
         }
     }

@@ -136,6 +136,12 @@ pub extern "system" fn Java_net_aallyn_btt_Core_call<'l>(mut env: EnvUnowned<'l>
     .resolve::<ThrowRuntimeExAndDefault>()
 }
 
+/// Keeps core's live feed open while the app is on screen.
+#[no_mangle]
+pub extern "system" fn Java_net_aallyn_btt_Core_live<'l>(_env: EnvUnowned<'l>, _this: JObject<'l>, on: jni::sys::jboolean) {
+    btt_core::home::set_live_feed_active(on);
+}
+
 /// GETs `url` through core's web client, listed in the request log under `label`.
 #[no_mangle]
 pub extern "system" fn Java_net_aallyn_btt_Core_download<'l>(mut env: EnvUnowned<'l>, _this: JObject<'l>, label: JString<'l>, url: JString<'l>) -> JByteArray<'l> {

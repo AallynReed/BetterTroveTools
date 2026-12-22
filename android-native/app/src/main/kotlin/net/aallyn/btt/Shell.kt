@@ -55,11 +55,14 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleStartEffect
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import net.aallyn.btt.about.AboutScreen
 import net.aallyn.btt.calculators.CalculatorsScreen
 import net.aallyn.btt.gems.GemsScreen
+import net.aallyn.btt.home.HomeModel
+import net.aallyn.btt.home.HomeScreen
 import net.aallyn.btt.settings.SettingsScreen
 import net.aallyn.btt.settings.SettingsTab
 import net.aallyn.btt.ui.Glyph
@@ -73,22 +76,33 @@ import net.aallyn.btt.ui.Select
 import net.aallyn.btt.ui.Space
 import net.aallyn.btt.ui.Type
 
-enum class Screen(val title: String, val glyph: Glyph) {
-    Calculators("nav.calculators", Glyph.Calculator),
-    Gems("nav.gems_and_builds", Glyph.Gem),
-    Settings("nav.settings", Glyph.Gear),
-    About("nav.about", Glyph.Heart),
+/** `key` is the web app's name for the screen. */
+enum class Screen(val key: String, val title: String, val glyph: Glyph) {
+    Home("home", "nav.home", Glyph.Home),
+    Gems("gems_and_builds", "nav.gems_and_builds", Glyph.Gem),
+    Calculators("calculators", "nav.calculators", Glyph.Calculator),
+    Settings("settings", "nav.settings", Glyph.Gear),
+    About("about", "nav.about", Glyph.Heart),
 }
 
 private val WIDE = 900.dp
 
 @Composable
 fun Shell(onShown: () -> Unit) {
-    var screen by rememberSaveable { mutableStateOf(Screen.Calculators) }
+    var screen by rememberSaveable { mutableStateOf(Screen.Home) }
     val drawer = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
 
-    BackHandler(screen != Screen.Calculators && !drawer.isOpen) { screen = Screen.Calculators }
+    val open = { next: Screen ->
+        if (next != Screen.Home) HomeModel.countVisit(next.key)
+        screen = next
+    }
+
+    BackHandler(screen != Screen.Home && !drawer.isOpen) { screen = Screen.Home }
+    LifecycleStartEffect(Unit) {
+        Core.live(true)
+        onStopOrDispose { Core.live(false) }
+    }
 
     BoxWithConstraints(Modifier.fillMaxSize().background(Ink.Page)) {
         val wide = maxWidth >= WIDE
@@ -96,6 +110,7 @@ fun Shell(onShown: () -> Unit) {
         val page: @Composable (Modifier) -> Unit = { modifier ->
             Box(modifier) {
                 when (screen) {
+                    Screen.Home -> HomeScreen(App.home, onShown, open)
                     Screen.Calculators -> CalculatorsScreen(App.calculators, onShown)
                     Screen.Gems -> GemsScreen(App.gems, onShown)
                     Screen.Settings -> SettingsScreen(App.settings, onShown)
@@ -109,7 +124,7 @@ fun Shell(onShown: () -> Unit) {
                 Sidebar(
                     true,
                     screen,
-                    { screen = it },
+                    open,
                     Modifier.width(260.dp).fillMaxHeight().background(Ink.Panel)
                         .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Start + WindowInsetsSides.Vertical)),
                 )
@@ -127,7 +142,7 @@ fun Shell(onShown: () -> Unit) {
                             drawer.targetValue == DrawerValue.Open,
                             screen,
                             {
-                                screen = it
+                                open(it)
                                 scope.launch { drawer.close() }
                             },
                             Modifier.fillMaxSize(),

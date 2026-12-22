@@ -22,6 +22,9 @@ object Core {
     /** Runs one btt-core command. Throws RuntimeException with core's message when it fails. */
     external fun call(name: String, args: String): String
 
+    /** Keeps the live feed open while the app is on screen. */
+    external fun live(on: Boolean)
+
     private external fun download(label: String, url: String): ByteArray
 
     /** Core calls this from any of its threads. The bridge finds it by name. */
