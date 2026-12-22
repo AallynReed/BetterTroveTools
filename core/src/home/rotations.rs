@@ -14,7 +14,7 @@ pub fn commands() -> Vec<Cmd> {
         Cmd::std("get_current_server_data", |_| Ok(current_server_data(now_us()))),
         Cmd::std("get_yearly_calendar_data", |_| Ok(yearly_calendar_data(now_us()))),
         Cmd::std("get_gardening_rotation", |_| Ok(gardening_rotation(now_us()))),
-        Cmd::std("get_d15_rotation", |_| Ok(d15_rotation(now_us()))),
+        Cmd::std("get_d15_rotation", |a| Ok(d15_rotation(now_us(), a.i64_or(0, D15_AHEAD).clamp(1, 400)))),
         Cmd::std("get_wild_mana_rotation", |_| Ok(wild_mana_rotation(now_us()))),
         Cmd::std("get_stampy_rotation", |_| Ok(stampy_rotation(now_us()))),
     ]
@@ -58,6 +58,8 @@ const FALLBACK_ICONS: [(&str, &str); 13] = [
 
 /// home.py's `system_epoch` / `system_interval` (the d15 rotation).
 const D15_INTERVAL: i64 = 3 * HOUR;
+/// How many d15 rotations are listed from the current one on, unless the caller asks for more.
+pub const D15_AHEAD: i64 = 56;
 fn d15_epoch() -> i64 {
     utc(2024, 6, 18, 11)
 }
@@ -325,7 +327,7 @@ pub fn gardening_rotation(now: i64) -> Value {
     Resp::ok(data).spread().into()
 }
 
-pub fn d15_rotation(now: i64) -> Value {
+pub fn d15_rotation(now: i64, ahead: i64) -> Value {
     let subbiomes = match load_biomes() {
         Ok(b) => b,
         Err(e) => return Resp::fail(e, "D15_ROTATION_BIOMES_FAILED").into(),
@@ -339,7 +341,7 @@ pub fn d15_rotation(now: i64) -> Value {
         let name = list[offset.rem_euclid(list.len() as i64) as usize];
         subbiomes.get(name).cloned().unwrap_or_else(|| json!({ "name": name, "final_name": name, "icon": "unknown" }))
     };
-    let rotations: Vec<Value> = (-8..56_i64)
+    let rotations: Vec<Value> = (-8..ahead)
         .map(|i| {
             let offset = consumed + i;
             let s = start + i * D15_INTERVAL;

@@ -39,7 +39,7 @@ fn rotation(name: &str, now: i64) -> Value {
         "get_current_server_data" => normalize(rotations::current_server_data(now)),
         "get_yearly_calendar_data" => normalize(rotations::yearly_calendar_data(now)),
         "get_gardening_rotation" => normalize(rotations::gardening_rotation(now)),
-        "get_d15_rotation" => normalize(rotations::d15_rotation(now)),
+        "get_d15_rotation" => normalize(rotations::d15_rotation(now, rotations::D15_AHEAD)),
         "get_wild_mana_rotation" => normalize(rotations::wild_mana_rotation(now)),
         "get_stampy_rotation" => normalize(rotations::stampy_rotation(now)),
         "chaos_fallback" => rotations::chaos_fallback_times(now),
