@@ -50,13 +50,14 @@ android {
     ndkVersion = "29.0.14206865"
 
     defaultConfig {
-        applicationId = providers.gradleProperty("bttApplicationId").getOrElse("net.aallyn.btt.proof")
+        applicationId = providers.gradleProperty("bttApplicationId").getOrElse("net.aallyn.btt")
         minSdk = 26
         targetSdk = 37
         versionName = appVersion
         versionCode = appVersion.filter(Char::isDigit).toInt()
     }
 
+    buildTypes.named("debug") { applicationIdSuffix = ".proof" }
     buildTypes.named("release") {
         isMinifyEnabled = true
         isShrinkResources = true
