@@ -50,6 +50,12 @@ class MainActivity : ComponentActivity() {
             more()
         }
 
+    /** Reminders reach two weeks ahead, and Android's permissions can change while the app is away. */
+    override fun onResume() {
+        super.onResume()
+        if (App.phase == App.Phase.Ready) App.reminders.sync()
+    }
+
     override fun onStop() {
         super.onStop()
         Settings.flush()
