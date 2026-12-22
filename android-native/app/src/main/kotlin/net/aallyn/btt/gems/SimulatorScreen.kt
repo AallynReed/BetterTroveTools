@@ -38,6 +38,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -281,8 +282,7 @@ private fun Forge(model: SimulatorModel, lookups: Lookups) = Surface {
 
 @Composable
 private fun Details(model: SimulatorModel, lookups: Lookups, gem: JSONObject) {
-    Row(horizontalArrangement = Arrangement.spacedBy(Space.S3), verticalAlignment = Alignment.CenterVertically) {
-        Face(gem, 88.dp)
+    val facts = @Composable {
         Well {
             fun named(table: List<Pair<Int, String>>, key: String) = t(table.named(gem.getInt(key)).orEmpty())
             Line(t("$S.power_rank"), rank(gem))
@@ -290,6 +290,19 @@ private fun Details(model: SimulatorModel, lookups: Lookups, gem: JSONObject) {
             Line(t("$S.type"), named(lookups.types, "type"))
             Line(t("$S.tier"), named(lookups.tiers, "tier"))
             Line(t("$S.quality"), percent(gem.optDouble("quality", 0.0)))
+        }
+    }
+    BoxWithConstraints {
+        if (maxWidth < 300.dp * LocalDensity.current.fontScale) {
+            Column(verticalArrangement = Arrangement.spacedBy(Space.S2), horizontalAlignment = Alignment.CenterHorizontally) {
+                Face(gem, 88.dp)
+                facts()
+            }
+        } else {
+            Row(horizontalArrangement = Arrangement.spacedBy(Space.S3), verticalAlignment = Alignment.CenterVertically) {
+                Face(gem, 88.dp)
+                facts()
+            }
         }
     }
     gem.getJSONArray("stats").objects().forEachIndexed { i, stat -> StatRow(gem, stat, i, model.stat == i) { model.stat = i } }
