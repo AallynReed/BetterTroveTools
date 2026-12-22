@@ -2,6 +2,7 @@
 *.sh text eol=lf
 # Gradle wrapper script (no extension) must stay LF for the Android CI runner.
 android/gradlew text eol=lf
+android-native/gradlew text eol=lf
 
 # Keep dev-only files out of the `git archive` release tarball.
 .github/ export-ignore
