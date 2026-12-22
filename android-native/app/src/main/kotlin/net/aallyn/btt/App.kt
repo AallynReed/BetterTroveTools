@@ -20,6 +20,7 @@ import net.aallyn.btt.calculators.CalculatorsModel
 import net.aallyn.btt.feedback.FeedbackModel
 import net.aallyn.btt.gems.GemsModel
 import net.aallyn.btt.home.HomeModel
+import net.aallyn.btt.home.readSchedules
 import net.aallyn.btt.reminders.Reminders
 import net.aallyn.btt.settings.SettingsModel
 import net.aallyn.btt.ui.Type
@@ -51,7 +52,8 @@ object App {
     var description = ""
         private set
 
-    val home by lazy { HomeModel(scope) }
+    lateinit var home: HomeModel
+        private set
     val calculators by lazy { CalculatorsModel(scope) }
     val gems by lazy { GemsModel(scope) }
     val reminders by lazy { Reminders(appContext, scope) }
@@ -71,10 +73,12 @@ object App {
                 coroutineScope {
                     val shared = async { Strings.prepare(app.assets) }
                     withContext(Dispatchers.IO) { Core.start(app) }
+                    val schedules = async { readSchedules() }
                     WebImport.run(app)
                     Settings.load()
                     shared.await()
                     Strings.load(app.assets, Settings.locale)
+                    home = HomeModel(scope, schedules.await())
                 }
                 val about = JSONObject(Core.raw("get_app_metadata"))
                 name = about.getString("APP_NAME")
@@ -109,7 +113,7 @@ object App {
             when (name) {
                 "add_external_request" -> Requests.started(keep, args.getString(0), args.getString(1))
                 "remove_external_request" -> Requests.finished(args.getJSONObject(0).getString("\$rid"), args.getBoolean(1))
-                else -> if (!home.receive(name, args)) android.util.Log.w("btt", "nothing here takes $name yet")
+                else -> if (!::home.isInitialized || !home.receive(name, args)) android.util.Log.w("btt", "nothing here takes $name yet")
             }
         }
     }

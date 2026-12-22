@@ -222,9 +222,9 @@ private fun Subhead(glyph: Glyph, title: String) = Row(Modifier.padding(top = Sp
 private fun Buffs(model: HomeModel) {
     val context = LocalContext.current
     Subhead(Glyph.Star, "home.active_buffs")
-    val schedules = model.schedules
-    if (schedules == null) Note(Glyph.Clock, t("home.fetching_server_data"))
-    schedules?.server?.let {
+    val server = model.schedules.server
+    if (server == null) Note(Glyph.Clock, t("home.fetching_server_data"))
+    server?.let {
         BuffCard(it.daily, "home.daily_name") {
             BuffList(it.daily.basic, "native.home.basic", Ink.Muted, Modifier.weight(1f))
             BuffList(it.daily.patron, "common.patron", Ink.Warning, Modifier.weight(1f))
@@ -314,7 +314,7 @@ private fun Merchants(model: HomeModel) {
         }
         GlyphIcon(Glyph.ChevronRight, 16.dp, Ink.Muted)
     }
-    val schedules = model.schedules ?: return
+    val schedules = model.schedules
     cards(schedules, model.now).forEach { card -> MerchantCard(card, if (card.kind == Kind.D15) ({ model.sheet = Sheet.Upcoming(Kind.D15) }) else null) }
 }
 

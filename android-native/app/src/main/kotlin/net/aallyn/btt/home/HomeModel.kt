@@ -54,7 +54,28 @@ sealed interface Sheet {
     data object Giveaways : Sheet
 }
 
-class HomeModel(private val scope: CoroutineScope) {
+/** Every answer is read off the main thread, which is busy drawing while the app starts. One that fails keeps what `old` had. */
+suspend fun readSchedules(old: Schedules = Schedules()): Schedules = withContext(Dispatchers.IO) {
+    Schedules(
+        part("get_current_server_data", old.server, ::server),
+        part("get_d15_rotation", old.d15) { cycle(it, "rotations") },
+        part("get_wild_mana_rotation", old.mana) { cycle(it, "future") },
+        part("get_stampy_rotation", old.stampy) { cycle(it, "future") },
+        part("get_gardening_rotation", old.gardening, ::gardening),
+    )
+}
+
+private suspend fun <T> part(command: String, old: T?, read: (JSONObject) -> T): T? = try {
+    read(Core.request(command))
+} catch (e: CancellationException) {
+    throw e
+} catch (e: Exception) {
+    Log.w("btt", "$command: ${e.message}")
+    if (old == null) Notices.show(e.message ?: e.toString(), error = true)
+    old
+}
+
+class HomeModel(private val scope: CoroutineScope, first: Schedules) {
     var now by mutableLongStateOf(clock())
         private set
 
@@ -78,7 +99,7 @@ class HomeModel(private val scope: CoroutineScope) {
         private set
     var chaos by mutableStateOf<Chaos?>(null)
         private set
-    var schedules by mutableStateOf<Schedules?>(null)
+    var schedules by mutableStateOf(first)
         private set
     var timeline by mutableStateOf<Timeline?>(null)
         private set
@@ -248,26 +269,7 @@ class HomeModel(private val scope: CoroutineScope) {
     }
 
     private fun loadSchedules() {
-        scope.launch {
-            val old = schedules ?: Schedules()
-            schedules = Schedules(
-                part("get_current_server_data", old.server, ::server),
-                part("get_d15_rotation", old.d15) { cycle(it, "rotations") },
-                part("get_wild_mana_rotation", old.mana) { cycle(it, "future") },
-                part("get_stampy_rotation", old.stampy) { cycle(it, "future") },
-                part("get_gardening_rotation", old.gardening, ::gardening),
-            )
-        }
-    }
-
-    private suspend fun <T> part(command: String, old: T?, read: (JSONObject) -> T): T? = try {
-        read(Core.request(command))
-    } catch (e: CancellationException) {
-        throw e
-    } catch (e: Exception) {
-        Log.w("btt", "$command: ${e.message}")
-        if (old == null) Notices.show(e.message ?: e.toString(), error = true)
-        old
+        scope.launch { schedules = readSchedules(schedules) }
     }
 
     fun loadTimeline() {

@@ -56,7 +56,7 @@ private fun Entry(label: String, active: Boolean, time: String, content: @Compos
 
 @Composable
 internal fun BuffsSheet(model: HomeModel, daily: Boolean) {
-    val current = model.schedules?.server?.let { if (daily) it.daily else it.weekly } ?: return
+    val current = model.schedules.server?.let { if (daily) it.daily else it.weekly } ?: return
     val assets = LocalContext.current.assets
     var buffs by remember { mutableStateOf<List<Buff>?>(null) }
     LaunchedEffect(daily) { buffs = readBuffs(assets, daily) }
@@ -85,7 +85,7 @@ private fun BuffEntry(buff: Buff, label: String, active: Boolean) = Entry(label,
 
 @Composable
 internal fun UpcomingSheet(model: HomeModel, kind: Kind) {
-    val schedules = model.schedules ?: return
+    val schedules = model.schedules
     val now = model.now
     val card = cards(schedules, now).find { it.kind == kind } ?: return
     fun numbered(first: String, rest: String, i: Int) = if (i == 0) t(first) else t(rest, "num" to (i + 1).toString())
@@ -115,7 +115,7 @@ internal fun UpcomingSheet(model: HomeModel, kind: Kind) {
 
 @Composable
 internal fun D15Sheet(model: HomeModel) {
-    val cycle = model.schedules?.d15 ?: return
+    val cycle = model.schedules.d15 ?: return
     val now = model.now
     val zone = model.zone
     val days = byDay(cycle.ahead, now, zone)

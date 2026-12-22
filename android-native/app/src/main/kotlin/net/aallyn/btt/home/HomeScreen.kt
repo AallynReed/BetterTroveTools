@@ -60,8 +60,7 @@ import net.aallyn.btt.ui.surface
 fun HomeScreen(model: HomeModel, onShown: () -> Unit, open: (Screen) -> Unit) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(lifecycle, Strings.language) { lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { model.watch() } }
-    val ready = model.schedules != null
-    LaunchedEffect(ready) { if (ready) onShown() }
+    LaunchedEffect(Unit) { onShown() }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = maxWidth >= 720.dp
         val columns = if (wide) 4 else if (maxWidth >= 320.dp) 2 else 1
@@ -72,7 +71,7 @@ fun HomeScreen(model: HomeModel, onShown: () -> Unit, open: (Screen) -> Unit) {
                     tool.tab?.let { tab -> App.gems.select(GemsTab.entries.first { it.key == tab }) }
                     open(Screen.entries.first { it.key == tool.screen })
                 }
-                model.schedules?.let { NowStrip(model, it, columns) }
+                NowStrip(model, model.schedules, columns)
                 Stats(model, wide)
                 val shown = model.order.filter(model::shown)
                 shown.forEachIndexed { i, section -> key(section) { SectionCard(model, section, i, shown.size, wide) } }
