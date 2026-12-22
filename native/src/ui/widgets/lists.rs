@@ -20,6 +20,40 @@ pub fn visible_range(count: usize, row_height: f32, offset: f32, viewport: f32) 
     (first.min(count), (first + shown).min(count))
 }
 
+/// Where each list and grid on screen should be scrolled, by id, as its page last drew it.
+static EXPECTED: parking_lot::Mutex<Vec<(&'static str, f32)>> = parking_lot::Mutex::new(Vec::new());
+
+fn expect(id: &'static str, y: f32) {
+    let mut all = EXPECTED.lock();
+    match all.iter_mut().find(|(i, _)| *i == id) {
+        Some(e) => e.1 = y,
+        None => all.push((id, y)),
+    }
+}
+
+/// Puts back the scroll of any list or grid that was rebuilt at the top while its page still
+/// holds a position further down.
+pub fn restore_scroll<T: Send + 'static>() -> Task<T> {
+    struct Restore;
+    impl<T> iced::advanced::widget::Operation<T> for Restore {
+        fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn iced::advanced::widget::Operation<T>)) {
+            operate(self);
+        }
+
+        fn scrollable(&mut self, id: Option<&Id>, _bounds: iced::Rectangle, _content: iced::Rectangle, translation: iced::Vector, state: &mut dyn iced::advanced::widget::operation::Scrollable) {
+            let Some(id) = id else { return };
+            let wanted = EXPECTED.lock().iter().find(|(name, _)| *id == Id::new(*name)).map(|(_, y)| *y);
+            if let Some(y) = wanted.filter(|y| *y > 1.0 && translation.y.abs() < 0.5) {
+                state.scroll_to(operation::AbsoluteOffset { x: None, y: Some(y) });
+            }
+        }
+    }
+    if EXPECTED.lock().is_empty() {
+        return Task::none();
+    }
+    iced::advanced::widget::operate(Restore)
+}
+
 /// A vertical list of `count` rows, each exactly `row_height` tall. Keep the last offset from
 /// `on_scroll` in page state and pass it back as `offset`.
 pub fn virtual_list<'a, M: 'a>(count: usize, row_height: f32, offset: f32, row_view: impl Fn(usize) -> El<'a, M> + 'a, on_scroll: impl Fn(f32) -> M + Clone + 'a) -> El<'a, M> {
@@ -52,6 +86,7 @@ impl Scroll {
 
 /// `virtual_list` whose scrollable carries `id`, so a page can move it with [`scroll_to_y`].
 pub fn virtual_list_id<'a, M: 'a>(id: &'static str, count: usize, row_height: f32, offset: f32, row_view: impl Fn(usize) -> El<'a, M> + 'a, on_scroll: impl Fn(Scroll) -> M + Clone + 'a) -> El<'a, M> {
+    expect(id, offset);
     responsive(move |size: Size| {
         let (first, last) = visible_range(count, row_height, offset, size.height);
         let mut col = Column::new().width(Length::Fill).push(Space::new().height(first as f32 * row_height));
@@ -167,6 +202,7 @@ pub fn virtual_grid_id<'a, M: 'a>(
     cell: impl Fn(usize, f32) -> El<'a, M> + 'a,
     on_scroll: impl Fn(Scroll) -> M + Clone + 'a,
 ) -> El<'a, M> {
+    expect(grid.id, at.y);
     responsive(move |size: Size| {
         let (columns, width) = grid.columns(size.width);
         let pitch = grid.cell.height + grid.gap;

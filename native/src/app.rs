@@ -462,6 +462,15 @@ impl App {
     }
 
     fn update(&mut self, message: Message) -> Task<Message> {
+        let quiet = matches!(message, Message::Frame | Message::Tick);
+        let task = self.update_inner(message);
+        if quiet {
+            return task;
+        }
+        Task::batch([task, crate::ui::widgets::restore_scroll()])
+    }
+
+    fn update_inner(&mut self, message: Message) -> Task<Message> {
         match message {
             Message::Wake => {
                 let tasks: Vec<_> = host::drain().into_iter().map(|e| self.handle(e)).collect();
