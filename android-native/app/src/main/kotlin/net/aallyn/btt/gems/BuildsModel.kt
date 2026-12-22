@@ -325,7 +325,7 @@ class BuildsModel(private val scope: CoroutineScope) {
         bonusDamage = row.getDouble("bonus_dmg"),
         critBonus = row.getDouble("crit_bonus"),
         totalDamage = row.getDouble("total_dmg"),
-        classBonus = row.getDouble("class_bonus"),
+        classBonus = if (row.isNull("class_bonus")) 0.0 else row.getDouble("class_bonus"),
         coefficient = row.getDouble("coefficient"),
     )
 
