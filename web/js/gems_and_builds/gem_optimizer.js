@@ -2,7 +2,7 @@
  * Gem Build Optimizer — JS port of utils/gem_engine.py (GemOptimizerEngine).
  *
  * Mirrors `calculate_builds` bit-for-bit so the Gem Builds tab can compute on the
- * web / Android build with no desktop Python backend. `computeBuilds(config, data)`
+ * web build with no desktop Python backend. `computeBuilds(config, data)`
  * is PURE (no I/O) so it can be verified in Node against the Python engine;
  * `calculateBuilds(config)` is the async wrapper that fetches the static data files.
  */

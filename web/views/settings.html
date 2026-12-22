@@ -5,7 +5,6 @@
     <div class="tabs-container">
         <div class="tab-buttons">
             <button class="tab-btn" :class="{ active: activeTab === 'general' }" @click="activeTab = 'general'"><i class="fa-solid fa-sliders"></i> <span>{{ t('settings.general') }}</span></button>
-            <button v-if="isNative" class="tab-btn" :class="{ active: activeTab === 'notifications' }" @click="activeTab = 'notifications'"><i class="fa-solid fa-bell"></i> <span>{{ t('settings.notifications') }}</span></button>
         </div>
 
         <div class="tab-content" :class="{ active: activeTab === 'general' }">
@@ -52,20 +51,6 @@
                         <option :value="0.75">75%</option>
                         <option :value="0.7">70%</option>
                     </select>
-                </div>
-            </div>
-
-            <div v-if="isNative" class="settings-section">
-                <h3>{{ t('settings.updates') }}</h3>
-                <div style="display: flex; align-items: center; justify-content: space-between; margin-top: var(--t-4);">
-                    <div>
-                        <div style="color: var(--text-main); font-weight: 500; font-size: var(--t-fs-body);">{{ t('settings.beta_builds') }}</div>
-                        <div style="color: var(--text-muted); font-size: var(--t-fs-label); margin-top: var(--t-1);">{{ t('settings.beta_builds_desc') }}</div>
-                    </div>
-                    <label class="switch">
-                        <input type="checkbox" v-model="settings.beta_builds" @change="saveGeneralSettings">
-                        <span class="slider round"></span>
-                    </label>
                 </div>
             </div>
 
@@ -125,134 +110,6 @@
                 </div>
             </div>
 
-        </div>
-
-        <!-- Notifications tab (Android only). Rendered from notifyRegistry so adding
-             a rotation only needs a registry entry in js/notifications.js + i18n keys. -->
-        <div v-if="isNative" class="tab-content" :class="{ active: activeTab === 'notifications' }">
-            <div class="settings-section">
-                <h3>{{ t('settings.notifications') }}</h3>
-                <p class="settings-help-text">{{ t('settings.notifications_help') }}</p>
-
-                <div style="display: flex; align-items: center; justify-content: space-between; margin-top: var(--t-4);">
-                    <div>
-                        <div style="color: var(--text-main); font-weight: 500; font-size: var(--t-fs-body);">{{ t('settings.notifications_enable') }}</div>
-                        <div style="color: var(--text-muted); font-size: var(--t-fs-label); margin-top: var(--t-1);">{{ t('settings.notifications_enable_desc') }}</div>
-                    </div>
-                    <label class="switch">
-                        <input type="checkbox" v-model="settings.notifications.enabled" @change="saveAndSyncNotifications">
-                        <span class="slider"></span>
-                    </label>
-                </div>
-
-                <button class="primary-btn" :disabled="!settings.notifications.enabled" :style="{ opacity: settings.notifications.enabled ? 1 : 0.5, marginTop: 'var(--t-4)' }" @click="sendTestNotification">
-                    <i class="fa-solid fa-paper-plane"></i> <span>{{ t('settings.notifications_test') }}</span>
-                </button>
-            </div>
-
-            <!-- Background health panel (Android only). Hidden when every check is
-                 green so it doesn't clutter the tab once everything is granted. -->
-            <div v-if="isNative && settings.notifications.enabled && bgStatus.loaded && !bgAllGreen()" class="settings-section">
-                <h3>{{ t('settings.notifications_bg_health') }}</h3>
-                <p class="settings-help-text">{{ t('settings.notifications_bg_help') }}</p>
-
-                <div style="display: flex; flex-direction: column; gap: var(--control-gap); margin-top: var(--t-4);">
-                    <div style="display: flex; align-items: center; gap: var(--control-gap);">
-                        <i :class="bgStatus.notificationsEnabled ? 'fa-solid fa-circle-check' : 'fa-solid fa-circle-exclamation'" :style="{ color: bgStatus.notificationsEnabled ? 'var(--success)' : 'var(--warning)', fontSize: 'var(--icon-optical)' }"></i>
-                        <span style="color: var(--text-main); font-size: var(--t-fs-body);">{{ t('settings.notifications_status_post') }}</span>
-                    </div>
-                    <div style="display: flex; align-items: center; gap: var(--control-gap);">
-                        <i :class="bgStatus.canScheduleExactAlarms ? 'fa-solid fa-circle-check' : 'fa-solid fa-circle-exclamation'" :style="{ color: bgStatus.canScheduleExactAlarms ? 'var(--success)' : 'var(--warning)', fontSize: 'var(--icon-optical)' }"></i>
-                        <span style="color: var(--text-main); font-size: var(--t-fs-body);">{{ t('settings.notifications_status_exact') }}</span>
-                    </div>
-                    <div style="display: flex; align-items: center; gap: var(--control-gap);">
-                        <i :class="bgStatus.ignoresBatteryOptimizations ? 'fa-solid fa-circle-check' : 'fa-solid fa-circle-exclamation'" :style="{ color: bgStatus.ignoresBatteryOptimizations ? 'var(--success)' : 'var(--warning)', fontSize: 'var(--icon-optical)' }"></i>
-                        <span style="color: var(--text-main); font-size: var(--t-fs-body);">{{ t('settings.notifications_status_battery') }}</span>
-                    </div>
-                </div>
-
-                <button class="primary-btn" style="margin-top: var(--t-4);" @click="grantBackgroundAccess">
-                    <i class="fa-solid fa-shield-halved"></i> <span>{{ t('settings.notifications_grant_bg') }}</span>
-                </button>
-            </div>
-
-            <!-- Last-synced row + refresh button (Android scheduler only). -->
-            <div v-if="isNative && settings.notifications.enabled" class="settings-section">
-                <h3>{{ t('settings.notifications_sync_status') }}</h3>
-                <div style="display: flex; align-items: center; justify-content: space-between; gap: var(--t-3); margin-top: var(--t-3);">
-                    <div>
-                        <div style="color: var(--text-main); font-weight: 500; font-size: var(--t-fs-body);">{{ t('settings.notifications_last_synced') }}</div>
-                        <div style="color: var(--text-muted); font-size: var(--t-fs-label); margin-top: var(--t-1);">{{ lastSyncedText() }}</div>
-                    </div>
-                    <button class="primary-btn" @click="refreshNotifications">
-                        <i class="fa-solid fa-rotate"></i> <span>{{ t('settings.notifications_refresh') }}</span>
-                    </button>
-                </div>
-                <p class="settings-help-text" style="margin-top: var(--t-3);">{{ t('settings.notifications_close_note') }}</p>
-            </div>
-
-            <div v-if="isNative" class="settings-section" :style="{ opacity: settings.notifications.enabled ? 1 : 0.5, pointerEvents: settings.notifications.enabled ? 'auto' : 'none' }">
-                <h3>{{ t('settings.notifications_rotations') }}</h3>
-
-                <div v-for="entry in notifyRegistry" :key="entry.id" class="custom-dir-item" style="flex-direction: column; align-items: stretch;">
-                    <div style="display: flex; align-items: center; justify-content: space-between; width: 100%;">
-                        <div style="display: flex; align-items: center; gap: var(--t-3); min-width: 0;">
-                            <i :class="entry.icon" style="color: var(--accent-blue); font-size: var(--icon-optical);"></i>
-                            <div style="display: flex; flex-direction: column; min-width: 0;">
-                                <span style="font-weight: 600; font-size: var(--t-fs-body); color: var(--text-main);">{{ t(entry.labelKey) }}</span>
-                                <span style="color: var(--text-muted); font-size: var(--t-fs-label);">{{ t(entry.descKey) }}</span>
-                            </div>
-                        </div>
-                        <label class="switch">
-                            <input type="checkbox" v-model="settings.notifications.types[entry.id].enabled" @change="saveAndSyncNotifications">
-                            <span class="slider"></span>
-                        </label>
-                    </div>
-
-                    <!-- Per-rotation timing: lead minutes + on-time toggle.
-                         Only rendered when this rotation is enabled. -->
-                    <div v-if="settings.notifications.types[entry.id].enabled" style="margin-top: var(--t-3); padding-left: var(--t-6); display: flex; flex-direction: column; gap: var(--control-gap);">
-                        <div style="display: flex; align-items: center; justify-content: space-between; gap: var(--t-3);">
-                            <div style="display: flex; flex-direction: column;">
-                                <span style="color: var(--text-main); font-size: var(--t-fs-body);">{{ t('settings.notifications_row_lead') }}</span>
-                                <span style="color: var(--text-muted); font-size: var(--t-fs-label);">{{ t('settings.notifications_row_lead_desc') }}</span>
-                            </div>
-                            <input type="number" min="5" max="1440" step="1" v-model.number="settings.notifications.types[entry.id].lead_minutes" @change="saveAndSyncNotifications" style="background: var(--bg-dark); border: 1px solid var(--border-color); color: var(--text-main); border-radius: var(--radius-control); padding: var(--t-2) var(--t-3); outline: none; width: 80px;">
-                        </div>
-                        <div style="display: flex; align-items: center; justify-content: space-between; gap: var(--t-3);">
-                            <div style="display: flex; flex-direction: column;">
-                                <span style="color: var(--text-main); font-size: var(--t-fs-body);">{{ t('settings.notifications_row_on_time') }}</span>
-                                <span style="color: var(--text-muted); font-size: var(--t-fs-label);">{{ t('settings.notifications_row_on_time_desc') }}</span>
-                            </div>
-                            <label class="switch">
-                                <input type="checkbox" v-model="settings.notifications.types[entry.id].on_time" @change="saveAndSyncNotifications">
-                                <span class="slider"></span>
-                            </label>
-                        </div>
-                    </div>
-
-                    <!-- Sub-options: only render when this rotation is enabled. -->
-                    <div v-if="settings.notifications.types[entry.id].enabled && entry.subOptions" style="margin-top: var(--t-3); padding-left: var(--t-6); display: flex; flex-direction: column; gap: var(--t-2);">
-                        <!-- checkbox-set: small fixed set of named options (Fluxion phases, gardening cycles). -->
-                        <template v-if="entry.subOptions.kind === 'checkbox-set'">
-                            <label v-for="opt in entry.subOptions.values" :key="opt.value" style="display: flex; align-items: center; gap: var(--t-2); color: var(--text-main); font-size: var(--t-fs-body); cursor: pointer;">
-                                <input type="checkbox" :value="opt.value" v-model="settings.notifications.types[entry.id][entry.subOptions.key]" @change="saveAndSyncNotifications">
-                                <span>{{ t(opt.labelKey) }}</span>
-                            </label>
-                        </template>
-                        <!-- biome-multi: large list (D15) — chip grid driven by d15Biomes. -->
-                        <template v-else-if="entry.subOptions.kind === 'biome-multi'">
-                            <div style="color: var(--text-muted); font-size: var(--t-fs-label);">{{ t('settings.notifications_d15_pick') }}</div>
-                            <div style="display: flex; flex-wrap: wrap; gap: var(--t-2);">
-                                <label v-for="biome in d15Biomes" :key="biome" class="biome-chip" :class="{ active: settings.notifications.types[entry.id][entry.subOptions.key].includes(biome) }">
-                                    <input type="checkbox" :value="biome" v-model="settings.notifications.types[entry.id][entry.subOptions.key]" @change="saveAndSyncNotifications" style="display: none;">
-                                    <span>{{ biome }}</span>
-                                </label>
-                            </div>
-                        </template>
-                    </div>
-                </div>
-            </div>
         </div>
     </div>
 </div>

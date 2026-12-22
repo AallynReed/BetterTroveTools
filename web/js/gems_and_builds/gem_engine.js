@@ -3,7 +3,7 @@
    -------------------------------------------------------------------------
    A faithful JS port of the Python gem model (models/trove/gems.py +
    gem_bases.py + gem_constants.py) so the Gem Simulator works with no Python
-   backend - i.e. in hosted web mode AND in the Android (Capacitor) build.
+   backend - i.e. in hosted web mode.
 
    web_mode.js routes the gem eel-shim functions here. The output matches the
    Python `model_dump(mode='json')` shape exactly, including the computed

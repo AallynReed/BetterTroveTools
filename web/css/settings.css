@@ -142,31 +142,6 @@ input:checked + .slider:before {
     border-radius: var(--radius-circle);
 }
 
-/* Notifications tab — D15 biome multi-select renders as chips.
-   Label type, not micro: these carry biome names in nine locales, and micro's
-   uppercase 800 would shout them. Their checkbox is `display: none` in
-   settings.html, so it cannot take focus — a keyboard ring needs that template
-   change first. */
-.biome-chip {
-    display: inline-flex;
-    align-items: center;
-    padding: var(--t-1) 10px;
-    border-radius: var(--radius-pill);
-    background: var(--bg-dark);
-    border: 1px solid var(--border-color);
-    color: var(--text-muted);
-    font-size: var(--t-fs-label);
-    cursor: pointer;
-    user-select: none;
-    transition: background-color var(--dur-fast) var(--t-ease), color var(--dur-fast) var(--t-ease), border-color var(--dur-fast) var(--t-ease);
-}
-.biome-chip:hover { color: var(--text-main); border-color: var(--accent-blue); }
-.biome-chip.active {
-    background: rgba(var(--accent-rgb), 0.18);
-    color: var(--text-main);
-    border-color: var(--accent-blue);
-}
-
 /* Concise module pass. These override the values above; the density layer in
    style.css overrides both. Kept in token form so nothing here teaches a
    number that isn't on the scale. */

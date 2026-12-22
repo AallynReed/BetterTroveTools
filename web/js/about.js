@@ -1,12 +1,10 @@
 // --- Client info helpers ----------------------------------------------------
 // Used by the About page's sysInfoStrShort/Full. The
 // goal is browser/device facts (what's actually running the app), not the host
-// the page was served from. We blend three sources:
+// the page was served from. We blend two sources:
 //   - User-Agent parsing for the broad OS+browser+engine ID (works everywhere)
 //   - navigator.userAgentData high-entropy hints for accurate Windows version,
 //     architecture/bitness, and on mobile the device model (Chromium-only)
-//   - Capacitor.getPlatform() to pin OS = "Android" inside the packaged app
-//     (the WebView's UA still says Android, but this is the source of truth)
 const _parseBrowser = (ua) => {
     let m;
     if ((m = ua.match(/Edg\/([\d.]+)/)))     return { name: 'Edge',    version: m[1] };
@@ -71,13 +69,6 @@ const collectClientInfo = async () => {
         }
     }
 
-    // Packaged Android app: Capacitor is the source of truth for OS name even
-    // when the WebView UA is unusual (custom shells, vendor forks, etc.). Only
-    // Android is shipped — there's no Trove iOS client to warrant a build.
-    const capPlatform = (window.Capacitor && typeof window.Capacitor.getPlatform === 'function')
-        ? window.Capacitor.getPlatform() : '';
-    if (capPlatform === 'android') os.name = 'Android';
-
     const arch = uad && uad.architecture
         ? `${uad.architecture}${uad.bitness ? '/' + uad.bitness : ''}`
         : '';
@@ -97,7 +88,7 @@ const collectClientInfo = async () => {
         screen: screenStr,
         cores: navigator.hardwareConcurrency || '',
         memory_gb: navigator.deviceMemory || '',
-        platform: capPlatform ? `Capacitor ${capPlatform}` : 'Web',
+        platform: 'Web',
     };
 };
 

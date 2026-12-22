@@ -312,29 +312,6 @@ body {
     min-width: 0;
 }
 
-.app-update-check-btn {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    flex: 0 0 auto;
-    width: 22px;
-    height: 22px;
-    padding: 0;
-    background: transparent;
-    color: var(--text-muted);
-    border: 1px solid var(--border-color);
-    border-radius: var(--radius-control);
-    font-size: var(--t-fs-label);
-    cursor: pointer;
-    transition: color var(--dur) var(--t-ease), border-color var(--dur) var(--t-ease), background-color var(--dur) var(--t-ease);
-}
-
-.app-update-check-btn:hover {
-    color: var(--text-main);
-    border-color: rgba(var(--accent-rgb), 0.55);
-    background: rgba(var(--accent-rgb), 0.14);
-}
-
 .app-update-check-btn:disabled {
     opacity: 0.5;
     cursor: not-allowed;
@@ -860,13 +837,7 @@ body {
     margin-bottom: 8px;
 }
 
-/* Hosted web build has no notifications system — hide the bell there (but keep
-   it on Android, which is btt-web AND btt-native, and on the desktop app). */
-html.btt-web:not(.btt-native) #notifications-shortcut-btn {
-    display: none;
-}
-
-/* Notifications / Settings / Documentation / Feedback share one compact icon row
+/* Settings / Documentation / Feedback share one compact icon row
    so the footer stays short. Each button flexes to an equal share; the label is
    dropped (the title/aria-label carry the meaning on hover + for screen readers). */
 .sidebar-footer-icons {
@@ -1259,10 +1230,6 @@ html.btt-web:not(.btt-native) #notifications-shortcut-btn {
     height: auto;
     overflow: visible;
 }
-
-/* Android (BTT_NATIVE) has no keyboard, so the command-palette footer row of
-   Ctrl/Cmd+K / arrow / Enter / Esc hints is useless there. */
-html.btt-native .command-palette-footer { display: none !important; }
 
 .server-time-modal-card {
     background: var(--bg-panel);
@@ -2371,8 +2338,7 @@ html.btt-native .command-palette-footer { display: none !important; }
         left: 0;
         right: 0;
         /* Grow the bar by the status-bar/notch inset so its content sits below
-           the Android notification bar (edge-to-edge WebView). env() is 0 on the
-           desktop/web build, so this is a no-op there. */
+           the phone's status bar. env() is 0 where there is no inset. */
         height: calc(52px + env(safe-area-inset-top, 0px));
         align-items: center;
         gap: 10px;
@@ -2754,7 +2720,7 @@ html.btt-native .command-palette-footer { display: none !important; }
      drags exactly as it did before; you simply cannot see it.
    - The element keeps the standard control height while the track is drawn
      6px. A 6px-tall hit area would be unusable — the rest is invisible but it
-     is what you actually grab, and it is what keeps this workable on Android.
+     is what you actually grab, and it is what keeps this workable on phones.
    - The fill comes from `--val-pct` where a view binds it (the Calculators
      sliders do). Everything else falls back to `accent-color`, which paints
      the same filled lower track natively.
@@ -3134,8 +3100,7 @@ input[type="range"]:disabled {
     min-width: 96px;
 }
 
-/* Attachments picker -- web/desktop only (Android hides this whole block via
-   the .feedback-no-attach class set on the modal-card from JS). */
+/* Attachments picker */
 .feedback-attachments-row {
     display: flex;
     flex-wrap: wrap;
@@ -3214,10 +3179,6 @@ input[type="range"]:disabled {
     font-variant-numeric: tabular-nums;
     color: var(--text-muted, rgba(255, 255, 255, 0.55));
 }
-/* Mode-aware visibility. The modal-card gets .feedback-no-attach in main.js
-   when running inside Capacitor — flip which set of helper text is shown. */
-.feedback-modal-card.feedback-no-attach .feedback-attach-only { display: none !important; }
-.feedback-modal-card:not(.feedback-no-attach) .feedback-android-only { display: none !important; }
 
 
 /* =========================================================================

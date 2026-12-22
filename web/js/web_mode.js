@@ -1,33 +1,16 @@
 (function () {
-    const params = new URLSearchParams(window.location.search);
-
-    // Running inside the packaged native (Android) app. Used to HIDE desktop-only
-    // views/tools entirely here (the web build instead badges them with "Desktop App").
-    // ?android=1 also forces this on for taking Play Store screenshots from a
-    // desktop browser without a real Capacitor runtime.
-    const forceAndroid = params.get('android') === '1';
-    window.BTT_NATIVE = forceAndroid || !!(window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function'
-        && window.Capacitor.isNativePlatform());
-    // Views hidden OUTRIGHT in every web build (hosted web *and* Android) rather
-    // than badged "Desktop App". None at the moment.
+    // Views hidden OUTRIGHT rather than badged "Desktop App". None at the moment.
     window.BTT_WEB_HIDDEN_VIEWS = [];
-    // Hosted web build (!BTT_NATIVE) keeps Modder Tools available
-    // — only the Extract TMod tab is exposed there (see web/views/modder_tools.html)
-    // and Extract runs entirely in the browser via TmodUnpacker. Android still
-    // hides the whole view (no DecompressionStream issues, but no file I/O either).
+    // Modder Tools stays available: only the Extract TMod tab is exposed (see
+    // web/views/modder_tools.html), and it runs in the browser via TmodUnpacker.
     window.BTT_UNAVAILABLE_WEB_VIEWS = [
         'mod_manager', 'game_explorer', 'codexes',
-        ...(window.BTT_NATIVE ? ['modder_tools'] : []),
-        // Everything hidden outright is also unavailable — this keeps the
+        // Everything hidden outright is also unavailable: this keeps the
         // command palette and btt_navigate blocked, not just nav.
         ...window.BTT_WEB_HIDDEN_VIEWS,
     ];
-    // Flag the document so CSS can hide desktop-only affordances (e.g. Ctrl+K
-    // shortcut tips) without each rule needing a JS gate. `btt-web` covers
-    // hosted web AND Android (both run the web build); `btt-native` is the
-    // narrower Android-only subset for Capacitor-specific tweaks.
+    // Flag the document so CSS can hide desktop-only affordances without a JS gate.
     document.documentElement.classList.add('btt-web');
-    if (window.BTT_NATIVE) document.documentElement.classList.add('btt-native');
 
     const SETTINGS_KEY = 'btt.web.settings.v1';
     const GEM_STORAGE_KEY = 'btt.web.gem_storage.v1';
@@ -83,26 +66,9 @@
     };
 
     // --- Home feeds ----------------------------------------------------------
-    // Both the web build and the packaged Android app fetch the home feeds
-    // (news/videos/events) from the SAME public urls the desktop uses. In the
-    // packaged app we go through Capacitor's native HTTP, which runs the request
-    // from the native layer (like the desktop's Python requests) and so bypasses
-    // CORS. On the plain web build we use fetch(), which is subject to each feed
-    // server's CORS policy (a server that doesn't send Access-Control-Allow-Origin
-    // will leave that feed empty there until CORS is enabled on it).
-    const capacitorHttp = () => (window.Capacitor && window.Capacitor.Plugins
-        && window.Capacitor.Plugins.CapacitorHttp) || null;
-
-    let userAgentPromise = null;
-    const userAgent = () => (userAgentPromise ||= fetchJson('metadata.json', null)
-        .then((meta) => `BetterTroveTools/${(meta && meta.APP_VERSION) || 'Unknown'}`));
+    // The home feeds (news/videos/events) come from the same public urls the desktop
+    // uses, subject to each feed server's CORS policy.
     const feedGet = async (url) => {
-        const http = capacitorHttp();
-        if (http) {
-            const res = await http.get({ url, headers: { 'User-Agent': await userAgent() } });
-            if (res.status < 200 || res.status >= 300) throw new Error(`HTTP ${res.status}`);
-            return res.data; // object for JSON, string for XML/RSS
-        }
         const res = await fetch(url, { headers: { 'Accept': 'application/json, text/xml, */*' } });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         return res.text(); // string; the transforms (asJson / parseTroveNews) handle it
@@ -110,85 +76,20 @@
 
     const asJson = (data) => (typeof data === 'string' ? JSON.parse(data) : data);
 
-    // Kiwi API (api.aallyn.net) — public rotations/feeds, fetched via the same
-    // native-HTTP-or-fetch path so it works in the packaged app today (CORS-free)
-    // and on the web build once the API allowlists the web origin.
+    // Kiwi API (api.aallyn.net): public rotations and feeds.
     const KIWI_BASE = 'https://api.aallyn.net/v1';
     const kiwiGet = async (path) => asJson(await feedGet(`${KIWI_BASE}/${path}`));
 
     // POST helper for write endpoints (currently just /misc/feedback). Body
     // can be a plain object (sent as JSON) OR a FormData (sent as multipart).
     //
-    // Transport story:
-    //   web / desktop  → fetch() — handles both JSON and FormData natively
-    //   Android native → CapacitorHttp.post — bypasses CORS, BUT (per the v7
-    //                    plugin docs) "data can only be a string or JSON on
-    //                    Android/iOS", so File/Blob inside FormData would be
-    //                    silently corrupted. We serialize text-only FormData
-    //                    into a multipart/form-data string and post that; the
-    //                    feedback UI hides the attachment picker on Android
-    //                    so the FormData arriving here has no File entries.
-    //
     // On non-2xx, the rejection's .status mirrors the HTTP code (callers care
     // most about 429 from the per-IP rate limit).
     const _isFormData = (v) => (typeof FormData !== 'undefined' && v instanceof FormData);
-    const _formHasFiles = (fd) => {
-        for (const v of fd.values()) {
-            if (typeof File !== 'undefined' && v instanceof File) return true;
-            if (typeof Blob !== 'undefined' && v instanceof Blob) return true;
-        }
-        return false;
-    };
-    // Build a multipart/form-data body string from text-only FormData. Uses a
-    // boundary unlikely to appear in any caller's input (timestamped + random).
-    const _serializeMultipartText = (fd) => {
-        const boundary = '----BTTFormBoundary' + Math.random().toString(36).slice(2) + Date.now().toString(36);
-        let body = '';
-        for (const [name, value] of fd.entries()) {
-            body += `--${boundary}\r\n`;
-            body += `Content-Disposition: form-data; name="${name}"\r\n\r\n`;
-            body += String(value) + '\r\n';
-        }
-        body += `--${boundary}--\r\n`;
-        return { boundary, body };
-    };
     const kiwiPost = async (path, body) => {
         const url = `${KIWI_BASE}/${path}`;
         const isForm = _isFormData(body);
-        const http = capacitorHttp();
-        if (http) {
-            if (isForm) {
-                if (_formHasFiles(body)) {
-                    // The Android feedback UI hides attachments precisely so we
-                    // never hit this path. If we do, fail loudly instead of
-                    // letting the file bytes get mangled mid-flight.
-                    throw new Error('Multipart with files is not supported on Android via CapacitorHttp.');
-                }
-                const { boundary, body: serialized } = _serializeMultipartText(body);
-                const res = await http.post({
-                    url,
-                    headers: {
-                        'Content-Type': `multipart/form-data; boundary=${boundary}`,
-                        'Accept': 'application/json',
-                    },
-                    data: serialized,
-                });
-                if (res.status < 200 || res.status >= 300) {
-                    const err = new Error(`HTTP ${res.status}`); err.status = res.status; err.data = res.data; throw err;
-                }
-                return typeof res.data === 'string' ? JSON.parse(res.data) : res.data;
-            }
-            const res = await http.post({
-                url,
-                headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
-                data: body,
-            });
-            if (res.status < 200 || res.status >= 300) {
-                const err = new Error(`HTTP ${res.status}`); err.status = res.status; err.data = res.data; throw err;
-            }
-            return typeof res.data === 'string' ? JSON.parse(res.data) : res.data;
-        }
-        // fetch() path (web + desktop). Don't set Content-Type for FormData —
+        // Don't set Content-Type for FormData —
         // the browser must set it including the boundary parameter.
         const init = isForm
             ? { method: 'POST', headers: { 'Accept': 'application/json' }, body }
@@ -203,11 +104,7 @@
         return res.json();
     };
 
-    // Surface the Kiwi GET/POST helpers so consumers outside this IIFE (e.g. main.js
-    // update-check, feedback modal) can reuse the native-HTTP-on-Android path.
-    // CapacitorHttp bypasses the WebView's CORS check, which is necessary because
-    // the packaged app serves from https://localhost — an origin the API doesn't
-    // currently allowlist (and that I shouldn't change from the client side).
+    // Surface the Kiwi GET/POST helpers for consumers outside this IIFE.
     window.BTT_Kiwi = { get: kiwiGet, post: kiwiPost, base: KIWI_BASE };
 
     // --- Delve helpers (mirror backend.home delve week math + depth normalize) ---
@@ -329,27 +226,8 @@
         show_community_content: true,
         show_official_news: true,
         hide_beta_features: false,
-        beta_builds: false,
         ui_scale: 1,
         custom_directories: [],
-        // Android-only rotation reminders (see js/notifications.js). Each rotation
-        // has its OWN lead_minutes (>= 1 = fires N minutes before the rotation
-        // starts) and on_time toggle (also fires at the rotation start). A rotation
-        // can have both — same event triggers two notifications.
-        notifications: {
-            enabled: false,
-            types: {
-                corruxion: { enabled: false, lead_minutes: 15, on_time: false },
-                fluxion: { enabled: false, lead_minutes: 15, on_time: false, phases: ['voting', 'selling'] },
-                mana: { enabled: false, lead_minutes: 15, on_time: false },
-                stampy: { enabled: false, lead_minutes: 15, on_time: false },
-                gardening: { enabled: false, lead_minutes: 15, on_time: false, cycles: ['2', '3'] },
-                weekly_buff: { enabled: false, lead_minutes: 15, on_time: false },
-                chaos_chest: { enabled: false, lead_minutes: 15, on_time: false },
-                d15: { enabled: false, lead_minutes: 15, on_time: false, biomes: [] },
-                daily_reset: { enabled: false, lead_minutes: 15, on_time: false }
-            }
-        },
         ui_preferences: {}
     };
 
@@ -476,23 +354,20 @@
     const biomeIcon = (name, iconMap, fallback) => iconMap[name] || fallback[name] || 'unknown';
 
     // D15 (Delve depth-15) 3-hour biome rotation — three independent sequences off
-    // a fixed epoch. Lifted to module scope so get_d15_rotation AND the notification
-    // scheduler share one definition.
+    // a fixed epoch. Lifted to module scope so get_d15_rotation has one definition.
     // 2024-06-18 11:00 UTC — kept in lockstep with backend/home.py's
     // `system_epoch = datetime(2024, 6, 18, 11, 0, 0, tzinfo=UTC)`. If you
     // bump one, bump the other in the same commit or the desktop and
-    // web/Android builds will disagree on which slot is current.
+    // web builds will disagree on which slot is current.
     const D15_EPOCH = 1718708400, D15_INTERVAL = 3 * HOUR_SEC;
     const D15_BIOME1 = ['Sundered Uplands', 'Cerise Sandsea', 'Deep Forest', 'Alkali Flats', 'Dead of Winter', 'Sundered Uplands', 'Firefly Party', 'Desert of Secrets', 'Weathered Wastelands', 'Frozen Wastes', "Frigga's Fjord", 'Abandoned Boneyard'];
     const D15_BIOME2 = ['Cursed Vale', 'Hollow Dunes', 'Bewitching Wood', 'Primal Preserve', 'Hollow Dunes', 'Ancient Heights', 'Viking Burial Grounds', 'Spellbound Thicket', 'Saurian Swamp', 'Restless Range', 'Uncanny Valley'];
     const D15_BIOME3 = ['Sugar Steppes', 'Volcanic Fields', 'The Lost Isles', 'Luminopolis', 'The Lost Isles', 'Blazing Emberlands', 'Cocoa Craters', 'Data Spires', 'The Lost Isles', 'Cupcake Canyon', "Dragon's Teeth", 'Luminopolis', 'The Lost Isles', 'Data Spires'];
-    const d15UniqueBiomes = () => [...new Set([...D15_BIOME1, ...D15_BIOME2, ...D15_BIOME3])].sort();
     const d15BiomesAt = (offset) => [D15_BIOME1[_mod(offset, D15_BIOME1.length)], D15_BIOME2[_mod(offset, D15_BIOME2.length)], D15_BIOME3[_mod(offset, D15_BIOME3.length)]];
 
     // Shared rotation-event generator: flattens the deterministic schedule into a
-    // list of typed, timed events over [startSec, endSec). The yearly calendar AND
-    // the Android notification scheduler both consume this — one source of truth for
-    // rotation timing, no duplicated epoch math. ctx = { iconMap?, weeklyBuffs? }.
+    // list of typed, timed events over [startSec, endSec). The yearly calendar
+    // consumes this. ctx = { iconMap?, weeklyBuffs? }.
     const computeRotationEvents = (startSec, endSec, ctx = {}) => {
         const iconMap = ctx.iconMap || {};
         const weeklyBuffs = ctx.weeklyBuffs || {};
@@ -531,23 +406,6 @@
         return events;
     };
 
-    const loadRotationCtx = async () => {
-        const [subbiomes, weeklyBuffs] = await Promise.all([
-            fetchJson('assets/data/biomes.json', {}),
-            fetchJson('assets/data/weekly_buffs.json', {})
-        ]);
-        return { iconMap: buildBiomeIconMap(subbiomes), weeklyBuffs };
-    };
-
-    // Surface the deterministic rotation math for js/notifications.js (Android).
-    window.BTT_Rotations = {
-        computeRotationEvents,
-        loadCtx: loadRotationCtx,
-        TROVE_OFFSET_SEC, FIRST_FLUXION_SEC, DAY_SEC, WEEK_SEC, HOUR_SEC,
-        chaosBaseSec: FIRST_FLUXION_SEC + TROVE_OFFSET_SEC,
-        D15: { EPOCH: D15_EPOCH, INTERVAL: D15_INTERVAL, biomesAt: d15BiomesAt, uniqueBiomes: d15UniqueBiomes }
-    };
-
     window.eel = {
         expose(fn, name) {
             if (name && typeof fn === 'function') window[name] = fn;
@@ -562,7 +420,7 @@
         get_available_languages: makeEelFn('get_available_languages', () => languages),
         get_app_metadata: makeEelFn('get_app_metadata', async () => {
             // Mirror the desktop app: read the bundled metadata.json so the
-            // sidebar shows the real app version offline (Android) too, instead of
+            // sidebar shows the real app version instead of
             // a "Web" placeholder. web/metadata.json is a copy of the root file.
             const meta = await fetchJson('metadata.json', null);
             if (meta && meta.APP_VERSION) {
@@ -715,8 +573,6 @@
                 ]);
                 const iconMap = buildBiomeIconMap(subbiomes);
                 const nowTs = Date.now() / 1000;
-                // Shared generator (also feeds the Android rotation notifier) — one
-                // source of truth for the deterministic rotation timing.
                 const events = computeRotationEvents(nowTs - 365 * DAY_SEC, nowTs + 365 * DAY_SEC, { iconMap, weeklyBuffs });
                 return { success: true, data: events, events };
             } catch (err) {

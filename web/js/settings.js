@@ -5,12 +5,11 @@ document.addEventListener('settings_loaded', async () => {
         return;
     }
 
-    const { createApp, ref, reactive, watch, onMounted } = Vue;
+    const { createApp, ref, reactive, onMounted } = Vue;
 
     const app = createApp({
         setup() {
             const t = (str, p) => window.I18nManager && window.I18nManager.t ? window.I18nManager.t(str, p) : str;
-            const PREF_STATE_KEY = 'state_settings';
             const unwrap = (raw) => {
                 if (raw && typeof raw === 'object' && raw.success !== undefined && raw.data && typeof raw.data === 'object') {
                     return raw.data;
@@ -20,24 +19,6 @@ document.addEventListener('settings_loaded', async () => {
 
             const activeTab = ref('general');
             
-            // Default notification config — mirrors defaultSettings.notifications
-            // in web_mode.js so the structure round-trips when load misses it.
-            // Each rotation has its OWN lead_minutes (>=1) and on_time toggle.
-            const defaultNotifications = () => ({
-                enabled: false,
-                types: {
-                    corruxion: { enabled: false, lead_minutes: 15, on_time: false },
-                    fluxion: { enabled: false, lead_minutes: 15, on_time: false, phases: ['voting', 'selling'] },
-                    mana: { enabled: false, lead_minutes: 15, on_time: false },
-                    stampy: { enabled: false, lead_minutes: 15, on_time: false },
-                    gardening: { enabled: false, lead_minutes: 15, on_time: false, cycles: ['2', '3'] },
-                    weekly_buff: { enabled: false, lead_minutes: 15, on_time: false },
-                    chaos_chest: { enabled: false, lead_minutes: 15, on_time: false },
-                    d15: { enabled: false, lead_minutes: 15, on_time: false, biomes: [] },
-                    daily_reset: { enabled: false, lead_minutes: 15, on_time: false }
-                }
-            });
-
             const settings = reactive({
                 accent_color: '#5ec6ff',
                 app_font: 'system',
@@ -45,12 +26,8 @@ document.addEventListener('settings_loaded', async () => {
                 show_community_content: true,
                 show_official_news: true,
                 show_player_activity: true,
-                hide_beta_features: false,
-                beta_builds: false,
-                notifications: defaultNotifications()
+                hide_beta_features: false
             });
-
-            const isNative = window.BTT_NATIVE === true;
 
             const loadSettings = async () => {
                 const data = window.AppSettings
@@ -66,32 +43,6 @@ document.addEventListener('settings_loaded', async () => {
                     settings.show_official_news = data.show_official_news !== false;
                     settings.show_player_activity = data.show_player_activity !== false;
                     settings.hide_beta_features = data.hide_beta_features === true;
-                    settings.beta_builds = data.beta_builds === true;
-                    // Deep-merge notifications so old saves missing a new field
-                    // (e.g. a freshly-added rotation type) pick up its defaults.
-                    // Old saves may carry a global notifications.lead_minutes —
-                    // fold it into each type that doesn't already specify its own
-                    // so users don't lose their previous setting on upgrade.
-                    const incoming = data.notifications || {};
-                    const merged = defaultNotifications();
-                    merged.enabled = incoming.enabled === true;
-                    const legacyLead = Number.isFinite(Number(incoming.lead_minutes))
-                        ? Math.max(5, Math.floor(Number(incoming.lead_minutes)))
-                        : null;
-                    const incTypes = incoming.types || {};
-                    for (const key of Object.keys(merged.types)) {
-                        const cur = incTypes[key] || {};
-                        merged.types[key].enabled = cur.enabled === true;
-                        merged.types[key].on_time = cur.on_time === true;
-                        const lead = Number.isFinite(Number(cur.lead_minutes))
-                            ? Math.max(5, Math.floor(Number(cur.lead_minutes)))
-                            : (legacyLead !== null ? legacyLead : merged.types[key].lead_minutes);
-                        merged.types[key].lead_minutes = lead;
-                        if (Array.isArray(cur.phases)) merged.types[key].phases = cur.phases.slice();
-                        if (Array.isArray(cur.cycles)) merged.types[key].cycles = cur.cycles.slice();
-                        if (Array.isArray(cur.biomes)) merged.types[key].biomes = cur.biomes.slice();
-                    }
-                    settings.notifications = merged;
                 }
             };
 
@@ -168,190 +119,13 @@ document.addEventListener('settings_loaded', async () => {
                 window.showToast(t('settings.onboarding_tips_have_been_reset_they_wil_dbc086'));
             };
 
-            const persistState = () => {
-                if (!window.AppSettings) return;
-                window.AppSettings.setPrefSync(PREF_STATE_KEY, {
-                    activeTab: activeTab.value
-                });
-            };
-
-            const restoreState = async () => {
-                if (!window.AppSettings) return;
-                await window.AppSettings.load();
-                const saved = window.AppSettings.getPref(PREF_STATE_KEY, null);
-                if (saved && typeof saved === 'object' && typeof saved.activeTab === 'string') {
-                    activeTab.value = saved.activeTab;
-                }
-                // The Directories and Legacy tabs are gone; fall
-                // back to General so a restored selection doesn't land on an empty page.
-                if (activeTab.value === 'legacy' || activeTab.value === 'directories') activeTab.value = 'general';
-                // Notifications tab only exists on Android.
-                if (activeTab.value === 'notifications' && !isNative) activeTab.value = 'general';
-            };
-
-            watch(activeTab, persistState);
-
-            // --- Notifications (Android only) -----------------------------------
-            // The registry + scheduler live in js/notifications.js; the tab is data
-            // driven from registryMeta() so this view doesn't bake in rotation names.
-            const notifyRegistry = ref([]);
-            const d15Biomes = ref([]);
-            if (window.BTT_Notifications) {
-                notifyRegistry.value = window.BTT_Notifications.registryMeta();
-            }
-            if (window.BTT_Rotations && window.BTT_Rotations.D15) {
-                d15Biomes.value = window.BTT_Rotations.D15.uniqueBiomes();
-            }
-
-            // Background health: battery exemption + exact alarms + notification post.
-            // Reflective view of the OS state, refreshed when the user returns to the
-            // tab (so toggling a system setting and coming back updates the panel).
-            const bgStatus = reactive({
-                ignoresBatteryOptimizations: null,
-                canScheduleExactAlarms: null,
-                notificationsEnabled: null,
-                loaded: false
-            });
-            const lastSyncedMs = ref(null);
-            const refreshBgStatus = async () => {
-                if (!isNative || !window.BTT_Notifications) return;
-                const s = await window.BTT_Notifications.getBackgroundStatus();
-                if (s) {
-                    bgStatus.ignoresBatteryOptimizations = s.ignoresBatteryOptimizations === true;
-                    bgStatus.canScheduleExactAlarms = s.canScheduleExactAlarms === true;
-                    bgStatus.notificationsEnabled = s.notificationsEnabled === true;
-                    bgStatus.loaded = true;
-                }
-                lastSyncedMs.value = window.BTT_Notifications.getLastSynced();
-            };
-            const bgAllGreen = () => bgStatus.loaded
-                && bgStatus.ignoresBatteryOptimizations
-                && bgStatus.canScheduleExactAlarms
-                && bgStatus.notificationsEnabled;
-
-            // Human-friendly "X min/hour/day ago" for the last-synced label.
-            const lastSyncedText = () => {
-                const ms = lastSyncedMs.value;
-                if (!ms) return t('settings.notifications_never_synced');
-                const ageSec = Math.max(0, Math.round((Date.now() - ms) / 1000));
-                if (ageSec < 60) return t('settings.notifications_synced_seconds_ago', { n: ageSec });
-                if (ageSec < 3600) return t('settings.notifications_synced_minutes_ago', { n: Math.round(ageSec / 60) });
-                if (ageSec < 86400) return t('settings.notifications_synced_hours_ago', { n: Math.round(ageSec / 3600) });
-                return t('settings.notifications_synced_days_ago', { n: Math.round(ageSec / 86400) });
-            };
-
-            const grantBackgroundAccess = async () => {
-                if (!window.BTT_Notifications) return;
-                // Snapshot the current status BEFORE opening the system dialog
-                // — we'll watch for a change to detect the user's choice.
-                const before = { ...bgStatus };
-                if (bgStatus.canScheduleExactAlarms === false) {
-                    await window.BTT_Notifications.requestExactAlarmPermission();
-                } else if (bgStatus.ignoresBatteryOptimizations === false) {
-                    await window.BTT_Notifications.requestIgnoreBatteryOptimizations();
-                } else if (bgStatus.notificationsEnabled === false) {
-                    await window.BTT_Notifications.openAppDetailsSettings();
-                }
-                // App.resume / visibilitychange usually fire when the user
-                // returns from the system dialog — but Android system overlays
-                // (especially the targeted-app battery-opt dialog) don't
-                // always trigger them reliably. Poll as a safety net: as soon
-                // as any status field flips, refresh the panel.
-                if (window.BTT_Notifications.pollStatusForChange) {
-                    window.BTT_Notifications.pollStatusForChange(before, (next) => {
-                        bgStatus.ignoresBatteryOptimizations = next.ignoresBatteryOptimizations === true;
-                        bgStatus.canScheduleExactAlarms = next.canScheduleExactAlarms === true;
-                        bgStatus.notificationsEnabled = next.notificationsEnabled === true;
-                    });
-                }
-            };
-
-            const refreshNotifications = async () => {
-                if (!window.BTT_Notifications) return;
-                try {
-                    await window.BTT_Notifications.sync();
-                    lastSyncedMs.value = window.BTT_Notifications.getLastSynced();
-                    if (window.showToast) window.showToast(t('settings.notifications_refreshed'));
-                } catch (e) {
-                    console.error('[settings] manual refresh failed', e);
-                }
-            };
-
-            // Refresh status when the page becomes visible again (after returning
-            // from a system settings screen, the user expects to see the result).
-            // Three triggers on native, because no single one is fully reliable
-            // for the targeted Android system dialogs (battery-opt / exact-alarm):
-            //   1. document visibilitychange — WebView-level
-            //   2. window focus — sometimes the only one that fires
-            //   3. Capacitor App.appStateChange — native bridge, most reliable
-            // The grantBackgroundAccess flow ALSO polls as a final safety net.
-            if (isNative) {
-                document.addEventListener('visibilitychange', () => {
-                    if (!document.hidden) void refreshBgStatus();
-                });
-                window.addEventListener('focus', () => { void refreshBgStatus(); });
-                const App = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.App;
-                if (App && App.addListener) {
-                    App.addListener('appStateChange', (state) => {
-                        if (state && state.isActive) void refreshBgStatus();
-                    });
-                }
-            }
-
-            const saveAndSyncNotifications = async () => {
-                await saveGeneralSettings();
-                if (window.BTT_Notifications) {
-                    try {
-                        await window.BTT_Notifications.sync();
-                    } catch (e) {
-                        console.error('[settings] notifications sync failed', e);
-                    }
-                }
-            };
-
-            const sendTestNotification = async () => {
-                if (!window.BTT_Notifications) return;
-                try {
-                    const r = await window.BTT_Notifications.sendTestNotification();
-                    if (r && r.skipped === 'permission-denied') {
-                        window.showToast && window.showToast(t('settings.notifications_permission_denied'), true);
-                    } else if (r && r.delay) {
-                        window.showToast && window.showToast(t('settings.notifications_test_sent', { seconds: r.delay }));
-                    }
-                } catch (e) {
-                    console.error('[settings] test notification failed', e);
-                }
-            };
-
             onMounted(async () => {
-                await restoreState();
                 await loadSettings();
-                await refreshBgStatus();
-
-                // Deep-link: the sidebar bell (and other shortcuts) set
-                // window.pendingSettingsTab to jump straight to a sub-tab. Honor
-                // it on first mount AND on re-entry to the cached view (settings_shown).
-                const applyPendingSettingsTab = () => {
-                    const tab = window.pendingSettingsTab;
-                    if (!tab) return;
-                    window.pendingSettingsTab = null;
-                    if (tab === 'notifications' && !isNative) return;
-                    activeTab.value = tab;
-                };
-                applyPendingSettingsTab();
-
-                if (window._settingsShownHandler) {
-                    document.removeEventListener('settings_shown', window._settingsShownHandler);
-                }
-                window._settingsShownHandler = applyPendingSettingsTab;
-                document.addEventListener('settings_shown', applyPendingSettingsTab);
             });
 
             return {
                 t, activeTab, settings, previewAccentColor, saveGeneralSettings,
-                resetOnboardingTips, isNative,
-                notifyRegistry, d15Biomes, saveAndSyncNotifications, sendTestNotification,
-                bgStatus, bgAllGreen, lastSyncedText, grantBackgroundAccess, refreshNotifications
+                resetOnboardingTips
             };
         }
     });

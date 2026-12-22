@@ -14,7 +14,7 @@
 
 
     <link rel="stylesheet" href="css/style.css">
-    <!-- FontAwesome vendored locally (web/lib) so icons work fully offline (Android/desktop). -->
+    <!-- FontAwesome vendored locally (web/lib) so icons work offline. -->
     <link rel="stylesheet" href="lib/fontawesome/css/all.min.css">
     <link rel="icon" type="image/x-icon" href="favicon.ico">
 
@@ -24,9 +24,7 @@
     <!-- Client-side gem build optimizer: lets web_mode.js calculate Gem Builds offline. -->
     <script defer src="js/gems_and_builds/gem_optimizer.js"></script>
     <script defer src="js/web_mode.js"></script>
-    <!-- Android rotation notifications: registry + scheduler. No-op on web. -->
-    <script defer src="js/notifications.js"></script>
-    <!-- Vue vendored locally (web/lib) so the app renders fully offline (Android/desktop). -->
+    <!-- Vue vendored locally (web/lib) so the app renders offline. -->
     <script defer src="lib/vue.global.prod.js"></script>
     <!-- escapeHtml/sanitizeHtml helpers. Must load before anything that builds
          markup from data we don't control. -->
@@ -146,9 +144,6 @@
 
         <ul class="menu sidebar-footer-menu">
             <li class="sidebar-footer-icons">
-                <button class="nav-btn nav-btn-icon" id="notifications-shortcut-btn" data-i18n-title="settings.notifications" title="Notifications" aria-label="Notifications">
-                    <i class="fa-solid fa-bell nav-icon"></i>
-                </button>
                 <button class="nav-btn nav-btn-icon" data-target="settings" data-i18n-title="nav.settings" title="Settings" aria-label="Settings">
                     <i class="fa-solid fa-gear nav-icon"></i>
                 </button>
@@ -296,23 +291,18 @@
                 <input type="text" id="feedback-contact" class="feedback-input" maxlength="200" data-i18n-placeholder="feedback.contact_placeholder" placeholder="Discord, email, or anything I can reach you at">
                 <div class="feedback-hint" data-i18n="feedback.contact_hint">Leave blank if you don't need a reply.</div>
 
-                <!-- Attachments: hidden on Android because CapacitorHttp on v7
-                     can't transport File blobs (the JS adds the .feedback-no-attach
-                     class to the modal-card when running natively). -->
-                <label class="feedback-label feedback-attach-only" data-i18n="feedback.attachments_label">Attachments (optional)</label>
-                <div class="feedback-attachments-row feedback-attach-only">
+                <label class="feedback-label" data-i18n="feedback.attachments_label">Attachments (optional)</label>
+                <div class="feedback-attachments-row">
                     <div id="feedback-attachments-thumbs" class="feedback-attachments-thumbs"></div>
                     <button id="feedback-add-attachment-btn" class="feedback-attachment-add" type="button" data-i18n-title="feedback.attachments_add_title" title="Add image">
                         <i class="fa-solid fa-plus"></i>
                     </button>
                 </div>
-                <div class="feedback-hint feedback-attach-only feedback-attach-meta">
+                <div class="feedback-hint feedback-attach-meta">
                     <span data-i18n="feedback.attachments_hint">Up to 4 images (PNG, JPEG, WEBP, GIF), 5 MB each.</span>
                     <span id="feedback-attachments-counter" class="feedback-attachments-counter">0/4</span>
                 </div>
                 <input type="file" id="feedback-file-input" accept="image/png,image/jpeg,image/webp,image/gif" multiple style="display:none">
-                <div class="feedback-hint feedback-android-only" data-i18n="feedback.attachments_android_unsupported" style="display:none">Screenshot attachments aren't supported on Android yet — please describe in the message above.</div>
-
                 <div id="feedback-status" class="feedback-status" style="display:none;" role="status" aria-live="polite"></div>
 
                 <div class="feedback-actions">

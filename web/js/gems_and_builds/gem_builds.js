@@ -122,7 +122,7 @@ document.addEventListener("gem_builds_loaded", () => {
             const itemsPerPage = 15;
             const isCalculating = ref(false);
             // True when the build optimizer (desktop calc engine) is unavailable,
-            // e.g. hosted web mode or the Android build.
+            // e.g. hosted web mode.
             const buildsUnavailable = ref(false);
 
             // Until the class list arrives the icon has no class to point at, and an
@@ -430,7 +430,7 @@ document.addEventListener("gem_builds_loaded", () => {
                         const results = await eel.calculate_gem_builds(pyConfig)();
                         if (results && results.success === false) {
                             // Build optimization needs the desktop calc engine; it is
-                            // unavailable in hosted web mode / the Android build. Show a
+                            // unavailable in hosted web mode. Show a
                             // notice instead of letting a non-array crash the render.
                             cachedBuilds.value = [];
                             buildsUnavailable.value = true;

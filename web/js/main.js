@@ -645,9 +645,6 @@ document.addEventListener('DOMContentLoaded', async () => {
             const stageMatch = /([ab])$/i.exec(currentVersion);
             const stageLabel = stageMatch ? (stageMatch[1].toLowerCase() === 'a' ? 'ALPHA' : 'BETA') : '';
             const cleanVersion = stageMatch ? currentVersion.slice(0, -1) : currentVersion;
-            // The version sits in its own row so the manual "check for updates"
-            // button can live beside it (appended later, only on builds that can
-            // actually self-update).
             titleEl.innerHTML = `
                 <div class="app-name-text">${appName}</div>
                 <div class="app-version-row">
@@ -656,40 +653,6 @@ document.addEventListener('DOMContentLoaded', async () => {
             `;
         }
     }
-
-    const normalizeVersionTag = (tag) => String(tag || '').trim().replace(/^v/i, '');
-
-    // Same-numbered builds sort alpha (a) < beta (b) < stable.
-    const VERSION_STAGES = { a: 0, b: 1, '': 2 };
-
-    const parseVersion = (tag) => {
-        const normalized = normalizeVersionTag(tag);
-        const match = normalized.match(/^(\d+(?:\.\d+)*)([ab])?$/i);
-        if (!match) return null;
-        const parts = match[1].split('.').map(n => parseInt(n, 10));
-        const suffix = (match[2] || '').toLowerCase();
-        return { normalized, parts, stage: VERSION_STAGES[suffix], isBeta: suffix === 'b', isPrerelease: suffix !== '' };
-    };
-
-    const compareVersionTags = (aTag, bTag) => {
-        const a = parseVersion(aTag);
-        const b = parseVersion(bTag);
-        if (!a || !b) return 0;
-
-        const maxLen = Math.max(a.parts.length, b.parts.length);
-        for (let i = 0; i < maxLen; i++) {
-            const av = a.parts[i] || 0;
-            const bv = b.parts[i] || 0;
-            if (av !== bv) return av - bv;
-        }
-
-        return a.stage - b.stage;
-    };
-
-    // Update checks run at launch, every 5 minutes after that, and on demand from
-    // the refresh button next to the version in the sidebar.
-    const UPDATE_CHECK_INTERVAL_MS = 5 * 60 * 1000;
-    let updateCheckBtn = null;
 
     const addWebDownloadButton = () => {
         const sidebar = document.getElementById('sidebar');
@@ -717,181 +680,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         sidebar.appendChild(downloadContainer);
     };
 
-    // Update checks go through the Kiwi API's BTT releases relay, which mirrors
-    // the GitHub release feed and exposes a server-side "is there an update?"
-    // endpoint per channel + platform. That collapses what used to be a list +
-    // filter + walk-back into one call, and dodges GitHub's 60/hr unauth cap.
-    //
-    // Returns a release-shaped object:
-    //   { tag_name, html_url, prerelease, asset: { name, browser_download_url } }
-    // with `browser_download_url` aliased from the API's `url`.
-    const kiwiCheckUpdate = async (installed, platform, channel) => {
-        try {
-            const path = `btt/check?installed=${encodeURIComponent(installed)}&platform=${encodeURIComponent(platform)}&channel=${encodeURIComponent(channel)}`;
-            // The in-app helper sends Android through CapacitorHttp (native
-            // HTTP, no CORS check — the WebView origin https://localhost
-            // isn't allowlisted by the API).
-            const data = await window.BTT_Kiwi.get(path);
-            if (!data || data.update_available !== true || !data.latest) return null;
-            const release = data.latest.release || {};
-            const assets = Array.isArray(data.latest.assets) ? data.latest.assets : [];
-            const toAsset = (a) => ({ name: a.name || '', browser_download_url: a.url, size: Number(a.size) || 0 });
-            const allAssets = assets.filter((a) => a && a.url).map(toAsset);
-            const asset = allAssets[0]; // API returns priority-sorted platform-matched assets
-            if (!release.tag_name || !asset) return null;
-            return {
-                tag_name: release.tag_name,
-                html_url: release.html_url || '',
-                prerelease: release.prerelease === true,
-                asset
-            };
-        } catch { return null; }
-    };
-
-    // Pick the best target across the channels this install tracks. Opting in to
-    // betas means "always be on the newest build", not "always be on a beta": we
-    // query BOTH channels and take whichever ships the higher version, so a
-    // stable release that has overtaken the last beta still wins.
-    const kiwiBestUpdate = async (installed, platform, includeBeta) => {
-        const channels = includeBeta ? ['release', 'beta'] : ['release'];
-        const results = await Promise.all(channels.map((c) => kiwiCheckUpdate(installed, platform, c)));
-        let best = null;
-        for (const r of results) {
-            if (!r) continue;
-            // Second line of defence behind the API's own comparison: never offer
-            // a build that isn't actually newer than the installed one, so the
-            // beta channel can't walk a release install backwards.
-            if (parseVersion(r.tag_name) && compareVersionTags(r.tag_name, installed) <= 0) continue;
-            if (!best || compareVersionTags(r.tag_name, best.tag_name) > 0) best = r;
-        }
-        return best;
-    };
-
-    const betaOptIn = () => !!(window.AppSettings && window.AppSettings.get('beta_builds', false) === true);
-
-    const removeUpdateButton = () => {
-        const sidebar = document.getElementById('sidebar');
-        const existing = sidebar && sidebar.querySelector('.app-update-container');
-        if (existing) existing.remove();
-    };
-
-    const mountUpdateButton = (latestVersion, onClick) => {
-        const sidebar = document.getElementById('sidebar');
-        if (!sidebar) return null;
-        const existing = sidebar.querySelector('.app-update-container');
-        // Re-checks land here every 5 minutes; rebuilding an identical button
-        // would restart its pulse and drop hover/focus for nothing.
-        if (existing && existing.dataset.version === latestVersion) {
-            return existing.querySelector('button');
-        }
-        if (existing) existing.remove();
-        const container = document.createElement('div');
-        container.className = 'app-update-container';
-        container.dataset.version = latestVersion;
-        const button = document.createElement('button');
-        button.className = 'nav-btn update-app-btn';
-        button.title = t('app.a_new_version_is_available_click_to_upda_1d6574');
-        button.innerHTML = `
-            <i class="fa-solid fa-cloud-arrow-down nav-icon"></i>
-            <span class="nav-text">${t('app.update_v_version').replace('{version}', latestVersion)}</span>
-        `;
-        button.addEventListener('click', () => onClick(button));
-        container.appendChild(button);
-        sidebar.appendChild(container);
-        return button;
-    };
-
-    // Android update notice: the packaged app can't self-install, so it asks the API for the latest .apk on its channel and links
-    // straight to that asset (system browser handles download/install).
-    const checkAndroidUpdate = async () => {
-        const currentParsed = parseVersion(currentVersion);
-        if (!currentParsed) return false;
-        const target = await kiwiBestUpdate(currentVersion, 'android', betaOptIn());
-        if (!target) {
-            removeUpdateButton();
-            return false;
-        }
-        mountUpdateButton(normalizeVersionTag(target.tag_name), () => {
-            window.open(target.asset.browser_download_url, '_blank', 'noopener,noreferrer');
-        });
-        return true;
-    };
-
-    // The hosted web build has nothing to update -- it's always serving latest.
-    const canCheckForUpdates = () => window.BTT_NATIVE === true;
-    let isCheckingForUpdate = false;
-
-    const setUpdateCheckBusy = (busy) => {
-        if (!updateCheckBtn) return;
-        updateCheckBtn.disabled = busy;
-        const icon = updateCheckBtn.querySelector('i');
-        if (icon) icon.classList.toggle('fa-spin', busy);
-    };
-
-    // Launch, the 5-minute timer and the manual button all funnel through here, so
-    // two checks can never race into two sidebar buttons. Only a manual check
-    // reports "nothing new" -- the background ones stay silent.
-    const runUpdateCheck = async (manual = false) => {
-        if (!canCheckForUpdates() || isCheckingForUpdate) return;
-        isCheckingForUpdate = true;
-        setUpdateCheckBusy(true);
-        try {
-            const found = await checkAndroidUpdate();
-            if (manual && !found) window.showToast(t('app.you_re_on_the_latest_version'));
-        } catch (err) {
-            console.error('Failed to check for app updates:', err);
-            if (manual) window.showToast(t('app.failed_to_check_for_updates'), true);
-        } finally {
-            isCheckingForUpdate = false;
-            setUpdateCheckBusy(false);
-        }
-    };
-
-    const mountUpdateCheckButton = () => {
-        const row = document.querySelector('#app-title .app-version-row');
-        if (!row || row.querySelector('.app-update-check-btn')) return;
-        const button = document.createElement('button');
-        button.type = 'button';
-        button.className = 'app-update-check-btn';
-        button.setAttribute('data-i18n-title', 'app.check_for_updates');
-        button.setAttribute('data-i18n-aria-label', 'app.check_for_updates');
-        button.title = t('app.check_for_updates');
-        button.setAttribute('aria-label', t('app.check_for_updates'));
-        button.innerHTML = '<i class="fa-solid fa-rotate"></i>';
-        button.addEventListener('click', () => { void runUpdateCheck(true); });
-        row.appendChild(button);
-        updateCheckBtn = button;
-    };
-
-    if (!canCheckForUpdates()) {
-        // The hosted web build shows a desktop-download CTA instead.
-        addWebDownloadButton();
-        return;
-    }
-
-    // Testers already running a beta pre-date the opt-in switch, so seed it from
-    // the build they're on -- otherwise upgrading would quietly drop them back to
-    // the release channel.
-    if (window.AppSettings && window.AppSettings.get('beta_builds', null) === null) {
-        const currentParsed = parseVersion(currentVersion);
-        if (currentParsed && currentParsed.isPrerelease) {
-            try { await window.AppSettings.set('beta_builds', true); } catch {}
-        }
-    }
-
-    mountUpdateCheckButton();
-    let lastBetaOptIn = betaOptIn();
-    await runUpdateCheck();
-    setInterval(() => { void runUpdateCheck(); }, UPDATE_CHECK_INTERVAL_MS);
-
-    // Toggling the opt-in re-checks straight away: opting in should surface a
-    // pending beta immediately, opting out should drop a beta-only button.
-    document.addEventListener('app_settings_updated', () => {
-        const next = betaOptIn();
-        if (next === lastBetaOptIn) return;
-        lastBetaOptIn = next;
-        void runUpdateCheck();
-    });
+    addWebDownloadButton();
 });
 
 window.showToast = function(message, isError = false, options = {}) {
@@ -2047,13 +1836,6 @@ document.addEventListener('DOMContentLoaded', async () => {
     };
     applyUiScale();
 
-    // Re-sync rotation notifications on startup so pending reminders roll
-    // forward and pick up any settings changes since the app was last open.
-    // Android schedules native alarms.
-    if (window.BTT_Notifications && window.BTT_Notifications.isNative()) {
-        void window.BTT_Notifications.sync();
-    }
-
     const cmdOverlay = document.getElementById('command-palette-overlay');
     const cmdInput = document.getElementById('cmd-input');
     const cmdResults = document.getElementById('cmd-results');
@@ -2283,10 +2065,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         document.querySelectorAll('#sidebar .nav-btn').forEach((btn) => {
             const target = btn.getAttribute('data-target');
             const shouldHideForWeb = isWebUnavailableView(target);
-            if (shouldHideForWeb && (window.BTT_NATIVE === true || isWebHiddenView(target))) {
-                // Native (Android): hide desktop-only views outright -- no point
-                // offering "the desktop app" from inside the mobile app. Views in
-                // BTT_WEB_HIDDEN_VIEWS take this path on hosted web too.
+            if (shouldHideForWeb && isWebHiddenView(target)) {
                 btn.classList.remove('web-desktop-only-btn');
                 btn.querySelector('.desktop-app-label')?.remove();
                 const menuItem = btn.closest('li');
@@ -2451,10 +2230,6 @@ document.addEventListener('DOMContentLoaded', async () => {
     document.addEventListener('app_settings_updated', () => {
         void applyBetaFeatureVisibility();
         applyUiScale();
-        // Reminder settings may have changed, so re-sync the Android alarms.
-        if (window.BTT_Notifications && window.BTT_Notifications.isNative()) {
-            void window.BTT_Notifications.sync();
-        }
     });
 
     if (burgerBtn && sidebar) {
@@ -2809,17 +2584,6 @@ document.addEventListener('DOMContentLoaded', async () => {
     });
 
     // Documentation shortcut — opens the hosted user manual in the browser
-    // Notifications shortcut (bell beside the account button) → Settings, jumping
-    // straight to the Notifications sub-tab via the pending-tab deep-link.
-    const notificationsShortcutBtn = document.getElementById('notifications-shortcut-btn');
-    if (notificationsShortcutBtn) {
-        notificationsShortcutBtn.addEventListener('click', () => {
-            window.pendingSettingsTab = 'notifications';
-            window.loadView('settings');
-            closeMobileNav();
-        });
-    }
-
     const docsLinkBtn = document.getElementById('docs-link-btn');
     if (docsLinkBtn) {
         const DOCS_URL = 'https://trove.aallyn.net/documentation';
@@ -2837,13 +2601,10 @@ document.addEventListener('DOMContentLoaded', async () => {
     // Mirrors the server-time-modal lifecycle (display flex/none, backdrop +
     // Esc to close, no Vue mount). Length/MIME/size limits match the Kiwi
     // spec so the client refuses bad payloads BEFORE burning an entry in the
-    // per-IP rate-limit bucket. Attachments are web/desktop-only — Capacitor
-    // v7's HTTP plugin can't transport File blobs, so the modal hides the
-    // picker on native and the FormData stays text-only there.
+    // per-IP rate-limit bucket.
     const feedbackBtn = document.getElementById('feedback-btn');
     const feedbackModal = document.getElementById('feedback-modal');
     if (feedbackBtn && feedbackModal) {
-        const modalCard = feedbackModal.querySelector('.feedback-modal-card');
         const categoryEl = document.getElementById('feedback-category');
         const messageEl = document.getElementById('feedback-message');
         const contactEl = document.getElementById('feedback-contact');
@@ -2861,14 +2622,6 @@ document.addEventListener('DOMContentLoaded', async () => {
         const ATTACH_MAX_FILES = 4;
         const ATTACH_MAX_BYTES = 5 * 1024 * 1024;
         const ATTACH_ALLOWED_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'];
-
-        // Android: the WebView is Capacitor-native, the HTTP plugin can't carry
-        // File blobs, and there's no @capacitor/file-transfer in the deps. Drop
-        // the picker entirely; text-only feedback still routes through the
-        // CapacitorHttp multipart-string path in kiwiPost.
-        const isNativeApp = !!(window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function'
-            && window.Capacitor.isNativePlatform());
-        if (isNativeApp && modalCard) modalCard.classList.add('feedback-no-attach');
 
         // Each entry: { file: File, objectUrl: string }. Track the URL so we
         // can revokeObjectURL when the user removes a tile or closes the modal.
@@ -2999,8 +2752,6 @@ document.addEventListener('DOMContentLoaded', async () => {
             submitBtn.disabled = true;
             setStatus(t('feedback.sending'), 'info');
             try {
-                // BTT_Kiwi.post handles FormData everywhere: fetch on web, a
-                // text-only multipart string on Android.
                 await window.BTT_Kiwi.post('misc/feedback', fd);
                 setStatus(t('feedback.success'), 'success');
                 messageEl.value = '';
@@ -3311,18 +3062,13 @@ document.addEventListener('DOMContentLoaded', async () => {
 
         if (window.AppSettings.getPref(commandHintKey, '') !== 'dismissed') {
             window.AppSettings.setPrefSync(commandHintKey, 'dismissed');
-            // The toast text references Ctrl/Cmd+K — skip it on Android (no
-            // keyboard). Mark it dismissed silently and fall through to the
-            // next discoverability hint check.
-            if (window.BTT_NATIVE !== true) {
-                window.showToast(t('app.quick_open_is_available_from_the_sidebar_1dc9fd'), false, {
-                    actionLabel: t('common.open'),
-                    onAction: async () => openCommandPalette(),
-                    durationMs: 7000,
-                    closeable: true
-                });
-                return;
-            }
+            window.showToast(t('app.quick_open_is_available_from_the_sidebar_1dc9fd'), false, {
+                actionLabel: t('common.open'),
+                onAction: async () => openCommandPalette(),
+                durationMs: 7000,
+                closeable: true
+            });
+            return;
         }
 
         if (window.AppSettings.getPref(requestHintKey, '') !== 'dismissed') {
