@@ -80,7 +80,7 @@
         "settings.app_accent_color": "Color de acento de la app",
         "settings.app_font": "Fuente de la app",
         "about.app_license": "Licencia de la app",
-        "about.app_license_mit": "Licencia de la app (MIT)",
+        "about.app_license_gpl": "Licencia de la app (GPL-3.0)",
         "settings.appearance": "Apariencia",
         "file_manager.applying_selection": "Aplicando selección…",
         "modder_tools.archive_files": "Archivos del archivo",

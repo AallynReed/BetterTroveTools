@@ -77,7 +77,7 @@ rustPlatform.buildRustPackage (finalAttrs: {
     description = "Offline-capable suite of utilities for players and modders of the game Trove";
     homepage = "https://github.com/AallynReed/BetterTroveTools";
     changelog = "https://github.com/AallynReed/BetterTroveTools/releases/tag/${finalAttrs.version}";
-    license = lib.licenses.mit;
+    license = lib.licenses.gpl3Plus;
     mainProgram = "BetterTroveTools";
     platforms = lib.platforms.linux;
     maintainers = with lib.maintainers; [ ];

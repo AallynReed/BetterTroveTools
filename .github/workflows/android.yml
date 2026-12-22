@@ -55,7 +55,7 @@ jobs:
       # Mirror the app version (root metadata.json) into the web build so the
       # offline sidebar shows the real version instead of a placeholder.
       - name: Sync app version into the web build
-        run: cp metadata.json web/metadata.json
+        run: cp metadata.json LICENSE NOTICE web/
 
       # The Blueprint Editor is desktop-only; keep its three.js/editor assets out of the APK.
       - name: Drop desktop-only assets from the web build

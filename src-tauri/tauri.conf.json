@@ -47,6 +47,7 @@
       "../web/assets/data/": "web/assets/data/",
       "../web/assets/locale/": "web/assets/locale/",
       "../LICENSE": "LICENSE",
+      "../NOTICE": "NOTICE",
       "../metadata.json": "metadata.json"
     },
     "copyright": "Aallyn Reed 2026-Present",

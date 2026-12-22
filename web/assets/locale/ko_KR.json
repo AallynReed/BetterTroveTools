@@ -80,7 +80,7 @@
         "settings.app_accent_color": "앱 강조 색상",
         "settings.app_font": "앱 글꼴",
         "about.app_license": "앱 라이선스",
-        "about.app_license_mit": "앱 라이선스 (MIT)",
+        "about.app_license_gpl": "앱 라이선스 (GPL-3.0)",
         "settings.appearance": "모양",
         "file_manager.applying_selection": "선택 적용 중...",
         "modder_tools.archive_files": "아카이브 파일",

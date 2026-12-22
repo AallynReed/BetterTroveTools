@@ -30,7 +30,7 @@ Live game utilities, build planning, mod management, archive tooling, and game�
 
 <!-- Project meta -->
 ![Localization](https://img.shields.io/badge/Languages-9-orange?style=for-the-badge&logo=googletranslate&logoColor=white)
-![License](https://img.shields.io/badge/License-MIT-8A2BE2?style=for-the-badge)
+![License](https://img.shields.io/badge/License-GPL--3.0--or--later-8A2BE2?style=for-the-badge)
 
 [**Download**](https://trove.aallyn.net) · [Releases](https://github.com/AallynReed/BetterTroveTools/releases) · [Report a bug](https://github.com/AallynReed/BetterTroveTools/issues)
 
@@ -296,7 +296,7 @@ Translations are loaded from `web/assets/locale/` and the active language can be
 
 ## License
 
-Released under the [MIT License](LICENSE). © 2026‑Present **Aallyn Reed**.
+Released under [GPL-3.0-or-later](LICENSE). Game data and third-party code are covered in [NOTICE](NOTICE). © 2026‑Present **Aallyn Reed**.
 
 > Better Trove Tools is a community project and is not affiliated with or endorsed by Trion Worlds, Gamigo, or the official Trove team. *Trove* and related assets are property of their respective owners.
 
