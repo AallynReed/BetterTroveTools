@@ -80,7 +80,7 @@
         "settings.app_accent_color": "Акцентный цвет приложения",
         "settings.app_font": "Шрифт приложения",
         "about.app_license": "Лицензия приложения",
-        "about.app_license_mit": "Лицензия приложения (MIT)",
+        "about.app_license_gpl": "Лицензия приложения (GPL-3.0)",
         "settings.appearance": "Внешний вид",
         "file_manager.applying_selection": "Применение выбора...",
         "modder_tools.archive_files": "Файлы архива",
