@@ -10,6 +10,8 @@ val jniLibs = file(
         ?: throw GradleException("bttJniLibs is not set. Build with android-native/build.ps1, which compiles btt-core first."),
 )
 
+val abis = listOf("arm64-v8a", "x86_64")
+
 abstract class CoreAssets : DefaultTask() {
     @get:Internal
     abstract val repo: DirectoryProperty
@@ -55,6 +57,7 @@ android {
         targetSdk = 37
         versionName = appVersion
         versionCode = appVersion.filter(Char::isDigit).toInt()
+        ndk.abiFilters += abis
     }
 
     System.getenv("ANDROID_KEYSTORE_PATH")?.let { keystore ->
@@ -84,7 +87,7 @@ androidComponents.onVariants { variant ->
 }
 
 val requireCore = tasks.register("requireCore") {
-    val libs = listOf("arm64-v8a", "x86_64").map { jniLibs.resolve("$it/libbtt_android.so") }
+    val libs = abis.map { jniLibs.resolve("$it/libbtt_android.so") }
     doLast {
         libs.forEach { if (!it.isFile) throw GradleException("$it is missing. Run android-native/build.ps1.") }
     }
