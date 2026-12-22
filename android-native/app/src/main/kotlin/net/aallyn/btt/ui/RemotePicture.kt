@@ -20,6 +20,9 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import java.io.File
 import java.io.IOException
 import java.security.MessageDigest
@@ -27,6 +30,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
@@ -38,6 +42,7 @@ private const val MEMORY = 32 * 1024 * 1024
 private const val DISK = 48L * 1024 * 1024
 private const val EDGE = 640
 private const val RETRY_MS = 60_000L
+private const val TRIES = 5
 
 /** Pictures from the web, kept in memory and in the cache folder. Main thread only. */
 private object RemotePictures {
@@ -125,10 +130,17 @@ fun RemotePicture(url: String, modifier: Modifier, scale: ContentScale = Content
     val context = LocalContext.current
     var image by remember(url) { mutableStateOf(RemotePictures.now(url)) }
     var gone by remember(url) { mutableStateOf(url.isEmpty()) }
-    LaunchedEffect(url) {
-        if (image == null && !gone) {
-            image = RemotePictures.get(context, url)
-            gone = image == null
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(url, lifecycle) {
+        if (url.isEmpty()) return@LaunchedEffect
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            var tries = 0
+            while (image == null) {
+                if (tries > 0) delay(RETRY_MS)
+                image = RemotePictures.get(context, url)
+                gone = image == null
+                if (++tries == TRIES) break
+            }
         }
     }
     Box(modifier, Alignment.Center) {

@@ -132,7 +132,7 @@ class HomeModel(private val scope: CoroutineScope) {
 
     val showCommunity get() = Settings.flag("show_community_content", true)
     val showNews get() = Settings.flag("show_official_news", true)
-    val showActivity get() = Settings.flag("show_player_activity", true) && !activityOff && !(activity.failed && activity.items.isEmpty())
+    val showActivity get() = Settings.flag("show_player_activity", true) && !activityOff && activity.items.isNotEmpty()
     val shopOffers get() = Settings.flag(SHOP_OFFERS, false)
     private val chinese get() = Strings.language == "zh_CN"
 
@@ -346,7 +346,7 @@ class HomeModel(private val scope: CoroutineScope) {
     private fun onLive(type: String, data: JSONObject) {
         if (type == "_status") {
             live = data.optBoolean("connected")
-            if (live && watching && broken()) refresh(news = true, force = false)
+            if (live && watching && broken()) refresh(news = true, force = since(refreshedAt) >= 5_000)
             return
         }
         val slice = when (type) {
