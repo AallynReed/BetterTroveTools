@@ -13,6 +13,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import net.aallyn.btt.about.AboutModel
 import net.aallyn.btt.calculators.CalculatorsModel
 import org.json.JSONArray
 import org.json.JSONObject
@@ -41,6 +42,7 @@ object App {
         private set
 
     val calculators by lazy { CalculatorsModel(scope) }
+    val about by lazy { AboutModel(scope) }
 
     fun start(context: Context) {
         if (phase == Phase.Ready || starting?.isActive == true) return

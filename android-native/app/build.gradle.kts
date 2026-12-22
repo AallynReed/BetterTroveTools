@@ -14,13 +14,13 @@ abstract class CoreAssets : DefaultTask() {
     @get:Internal
     abstract val repo: DirectoryProperty
 
-    /** Where each folder of the repo goes in the assets. Core reads files, so `core/` is unpacked. */
+    /** Where each file or folder of the repo goes in the assets. Core reads files, so `core/` is unpacked. */
     @get:Input
     abstract val folders: MapProperty<String, String>
 
     @get:InputFiles
     @get:PathSensitive(PathSensitivity.RELATIVE)
-    val sources: Provider<List<Directory>> get() = folders.map { all -> all.keys.map { repo.get().dir(it) } }
+    val sources: Provider<List<RegularFile>> get() = folders.map { all -> all.keys.map { repo.get().file(it) } }
 
     @get:OutputDirectory
     abstract val output: DirectoryProperty
@@ -31,7 +31,7 @@ abstract class CoreAssets : DefaultTask() {
     @TaskAction
     fun run() {
         files.sync {
-            folders.get().forEach { (folder, target) -> from(repo.dir(folder)) { into(target) } }
+            folders.get().forEach { (folder, target) -> from(repo.file(folder)) { into(target) } }
             into(output)
         }
     }
@@ -39,7 +39,7 @@ abstract class CoreAssets : DefaultTask() {
 
 val coreAssets = tasks.register<CoreAssets>("coreAssets") {
     repo = rootProject.file("..")
-    folders = mapOf("web/assets/data" to "core/web/assets/data", "web/assets/locale" to "locale", "native/locale" to "locale-native")
+    folders = mapOf("web/assets/data" to "core/web/assets/data", "web/assets/locale" to "locale", "native/locale" to "locale-native", "LICENSE" to "core", "web/assets/favicon.png" to "images")
 }
 
 val appVersion = (groovy.json.JsonSlurper().parse(rootProject.file("../metadata.json")) as Map<*, *>)["APP_VERSION"] as String

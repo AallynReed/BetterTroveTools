@@ -5,6 +5,7 @@
   },
   "strings": {
     "native.about.contributions": "{login} ({count} contributions)",
+    "native.about.supporters_failed": "Failed to load supporters.",
     "native.time.in_minutes": {
       "one": "in {count} minute",
       "other": "in {count} minutes"

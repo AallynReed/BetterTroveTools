@@ -1,5 +1,6 @@
 package net.aallyn.btt
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -56,6 +57,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import net.aallyn.btt.about.AboutScreen
 import net.aallyn.btt.calculators.CalculatorsScreen
 import net.aallyn.btt.ui.Glyph
 import net.aallyn.btt.ui.GlyphIcon
@@ -70,6 +72,7 @@ import net.aallyn.btt.ui.Type
 
 enum class Screen(val title: String, val glyph: Glyph) {
     Calculators("nav.calculators", Glyph.Calculator),
+    About("nav.about", Glyph.Heart),
 }
 
 private val WIDE = 900.dp
@@ -80,6 +83,8 @@ fun Shell(onShown: () -> Unit) {
     val drawer = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
 
+    BackHandler(screen != Screen.Calculators && !drawer.isOpen) { screen = Screen.Calculators }
+
     BoxWithConstraints(Modifier.fillMaxSize().background(Ink.Page)) {
         val wide = maxWidth >= WIDE
         LaunchedEffect(wide) { if (wide) drawer.close() }
@@ -87,6 +92,7 @@ fun Shell(onShown: () -> Unit) {
             Box(modifier) {
                 when (screen) {
                     Screen.Calculators -> CalculatorsScreen(App.calculators, onShown)
+                    Screen.About -> AboutScreen(App.about, onShown)
                 }
                 NoticeBar(Modifier.align(Alignment.BottomCenter))
             }
@@ -166,19 +172,22 @@ private fun Sidebar(visible: Boolean, current: Screen, onSelect: (Screen) -> Uni
         if (requestLog) RequestLog { requestLog = false }
         HorizontalDivider(color = Ink.Hairline)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(Space.S3), Arrangement.spacedBy(Space.S1)) {
-            Screen.entries.forEach { NavItem(it.glyph, t(it.title), it == current) { onSelect(it) } }
+            Screen.entries.filter { it != Screen.About }.forEach { NavItem(it.glyph, t(it.title), it == current) { onSelect(it) } }
         }
         HorizontalDivider(color = Ink.Hairline)
+        Box(Modifier.padding(start = Space.S3, end = Space.S3, top = Space.S3)) {
+            NavItem(Screen.About.glyph, t("nav.donate"), current == Screen.About, Ink.Donate) { onSelect(Screen.About) }
+        }
         LanguagePicker(visible, Modifier.padding(Space.S3))
     }
 }
 
 @Composable
-private fun NavItem(glyph: Glyph, name: String, on: Boolean, onClick: () -> Unit) {
-    val accent = LocalAccent.current
+private fun NavItem(glyph: Glyph, name: String, on: Boolean, hue: Color? = null, onClick: () -> Unit) {
+    val accent = hue ?: LocalAccent.current
     val shape = RoundedCornerShape(Radius.Control)
     val fill = if (on) Brush.horizontalGradient(listOf(accent.copy(alpha = 0.30f), accent.copy(alpha = 0.14f))) else Brush.horizontalGradient(listOf(Color.Transparent, Color.Transparent))
-    val ink = if (on) Color.White else Ink.Muted
+    val ink = if (on) Color.White else hue ?: Ink.Muted
     Row(
         Modifier.fillMaxWidth().clip(shape).background(fill).border(1.dp, if (on) accent.copy(alpha = 0.28f) else Color.Transparent, shape)
             .selectable(on, role = Role.Tab, onClick = onClick).heightIn(min = 48.dp).padding(horizontal = 14.dp, vertical = Space.S2),
