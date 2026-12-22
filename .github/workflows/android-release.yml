@@ -44,13 +44,12 @@ jobs:
           distribution: temurin
           java-version: "25"
 
-      - name: Set up Node.js
-        uses: actions/setup-node@v7
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
         with:
-          node-version: "26"
+          targets: aarch64-linux-android,x86_64-linux-android
 
-      - name: Install JavaScript dependencies
-        run: npm ci
+      - uses: Swatinem/rust-cache@v2
 
       # The action's default also asks for the legacy `tools` package, which current
       # cmdline-tools no longer ship; the step below installs the rest.
@@ -60,17 +59,7 @@ jobs:
           packages: platform-tools
 
       - name: Install Android SDK packages
-        run: sdkmanager "platform-tools" "platforms;android-37.0" "build-tools;37.0.0"
-
-      # Mirror the app version (root metadata.json) into the web build so the
-      # offline sidebar shows the real version instead of a placeholder.
-      - name: Sync app version into the web build
-        run: cp metadata.json LICENSE NOTICE web/
-
-      # cap sync copies the web/ build into the native project and regenerates
-      # the Capacitor plugin glue (both are git-ignored / not committed).
-      - name: Sync web build into the Android project
-        run: npx cap sync android
+        run: sdkmanager "platform-tools" "platforms;android-37.0" "build-tools;37.0.0" "ndk;29.0.14206865"
 
       # Decode the release keystore from the GitHub Actions secret into a real
       # file the Gradle signing config can read. The same keystore identity is
@@ -104,32 +93,25 @@ jobs:
           fi
           echo "ANDROID_KEYSTORE_PATH=$KEYSTORE_FILE" >> "$GITHUB_ENV"
 
-      # Release APK + AAB signed with the stable BTT keystore (env vars below
-      # feed the signingConfigs.release block in android/app/build.gradle).
-      # Both targets build in a single Gradle invocation so the keystore is
-      # loaded once and CI minutes don't double. Same signing identity for
-      # both, so Play-distributed (re-signed by Google if enrolled with their
-      # key, or signed by us if uploaded as the app signing key) and GitHub-
-      # distributed installs land on the same package.
+      # Signed with the BTT keystore: the env vars below feed the release signing
+      # config in android-native/app/build.gradle.kts.
       - name: Build release APK + AAB
-        working-directory: android
+        shell: pwsh
         env:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: |
-          chmod +x ./gradlew
-          ./gradlew assembleRelease bundleRelease --no-daemon --stacktrace
+        run: ./android-native/build.ps1 -Out "$env:RUNNER_TEMP/btt" -Release
 
       - name: Name the APK + AAB with the app version
         id: name
         run: |
-          VER=$(node -p "require('./metadata.json').APP_VERSION")
+          VER=$(jq -r .APP_VERSION metadata.json)
           SUFFIX="${RELEASE_TAG:-$VER}"
           APK_OUT="BetterTroveTools-${SUFFIX}.apk"
           AAB_OUT="BetterTroveTools-${SUFFIX}.aab"
-          cp android/app/build/outputs/apk/release/app-release.apk "$APK_OUT"
-          cp android/app/build/outputs/bundle/release/app-release.aab "$AAB_OUT"
+          cp "$RUNNER_TEMP/btt/gradle/outputs/apk/release/app-release.apk" "$APK_OUT"
+          cp "$RUNNER_TEMP/btt/gradle/outputs/bundle/release/app-release.aab" "$AAB_OUT"
           echo "apk=$APK_OUT" >> "$GITHUB_OUTPUT"
           echo "aab=$AAB_OUT" >> "$GITHUB_OUTPUT"
 

@@ -57,8 +57,19 @@ android {
         versionCode = appVersion.filter(Char::isDigit).toInt()
     }
 
+    System.getenv("ANDROID_KEYSTORE_PATH")?.let { keystore ->
+        fun env(name: String) = System.getenv(name) ?: throw GradleException("$name is not set.")
+        signingConfigs.create("release") {
+            storeFile = file(keystore)
+            storePassword = env("ANDROID_KEYSTORE_PASSWORD")
+            keyAlias = env("ANDROID_KEY_ALIAS")
+            keyPassword = env("ANDROID_KEY_PASSWORD")
+        }
+    }
+
     buildTypes.named("debug") { applicationIdSuffix = ".proof" }
     buildTypes.named("release") {
+        signingConfig = signingConfigs.findByName("release")
         isMinifyEnabled = true
         isShrinkResources = true
         proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
