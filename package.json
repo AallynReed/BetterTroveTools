@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "description": "Capacitor Android wrapper for Better Trove Tools (offline web build).",
-  "license": "ISC",
+  "license": "MIT",
   "author": "Aallyn",
   "repository": {
     "type": "git",
