@@ -5,6 +5,8 @@ import android.content.res.AssetManager
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -16,6 +18,8 @@ import kotlinx.coroutines.withContext
 import net.aallyn.btt.about.AboutModel
 import net.aallyn.btt.calculators.CalculatorsModel
 import net.aallyn.btt.gems.GemsModel
+import net.aallyn.btt.settings.SettingsModel
+import net.aallyn.btt.ui.Type
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -44,12 +48,14 @@ object App {
 
     val calculators by lazy { CalculatorsModel(scope) }
     val gems by lazy { GemsModel(scope) }
+    val settings by lazy { SettingsModel() }
     val about by lazy { AboutModel(scope) }
 
     fun start(context: Context) {
         if (phase == Phase.Ready || starting?.isActive == true) return
         val app = context.applicationContext
         phase = Phase.Loading
+        Type.productSans = FontFamily(Font("fonts/product_sans.ttf", app.assets))
         starting = scope.launch {
             phase = try {
                 coroutineScope {

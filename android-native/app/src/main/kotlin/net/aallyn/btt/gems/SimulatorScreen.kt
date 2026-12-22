@@ -144,7 +144,7 @@ fun SimulatorScreen(model: SimulatorModel) {
     }
     if (trashing) {
         val text = if (model.move != null) "$S.are_you_sure_you_want_to_permanently_del_c3cfbb" else "$S.are_you_sure_you_want_to_permanently_del_5d2ff5"
-        ConfirmDialog(t("$S.trash_gem"), t(text), t("common.delete"), { trashing = false }, model::trash)
+        ConfirmDialog(t("$S.trash_gem"), t(text), t("common.delete"), { trashing = false }, onConfirm = model::trash)
     }
 }
 

@@ -237,6 +237,11 @@ class BuildsModel(private val scope: CoroutineScope) {
         persist()
     }
 
+    fun showTips() {
+        tipsDismissed = false
+        persist()
+    }
+
     private fun otherThan(value: String) = classes.first { it.first != value }.first
 
     private suspend fun named(command: String): List<Pair<String, String>> {

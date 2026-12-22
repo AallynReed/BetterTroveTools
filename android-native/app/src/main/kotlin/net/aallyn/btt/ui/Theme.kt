@@ -8,11 +8,14 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.Hyphens
 import androidx.compose.ui.unit.Density
@@ -57,18 +60,20 @@ object Radius {
 val ControlHeight = 34.dp
 
 object Type {
-    private val base = TextStyle(hyphens = Hyphens.Auto)
-    val Display = base.copy(fontSize = 33.6.sp, fontWeight = FontWeight.ExtraBold, lineHeight = 1.1.em, fontFeatureSettings = "tnum")
-    val Title = base.copy(fontSize = 24.sp, fontWeight = FontWeight.Bold, lineHeight = 1.2.em)
-    val Heading = base.copy(fontSize = 16.sp, fontWeight = FontWeight.SemiBold, lineHeight = 1.3.em)
-    val Body = base.copy(fontSize = 14.sp, lineHeight = 1.4.em)
-    val Label = base.copy(fontSize = 12.sp, lineHeight = 1.4.em)
-    val Micro = base.copy(fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.sp, lineHeight = 1.2.em)
+    lateinit var productSans: FontFamily
+
+    private val base by derivedStateOf { TextStyle(fontFamily = if (Settings.font == "product-sans") productSans else null, hyphens = Hyphens.Auto) }
+    val Display get() = base.copy(fontSize = 33.6.sp, fontWeight = FontWeight.ExtraBold, lineHeight = 1.1.em, fontFeatureSettings = "tnum")
+    val Title get() = base.copy(fontSize = 24.sp, fontWeight = FontWeight.Bold, lineHeight = 1.2.em)
+    val Heading get() = base.copy(fontSize = 16.sp, fontWeight = FontWeight.SemiBold, lineHeight = 1.3.em)
+    val Body get() = base.copy(fontSize = 14.sp, lineHeight = 1.4.em)
+    val Label get() = base.copy(fontSize = 12.sp, lineHeight = 1.4.em)
+    val Micro get() = base.copy(fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.sp, lineHeight = 1.2.em)
 }
 
 val LocalAccent = staticCompositionLocalOf { Color(0xFF5EC6FF) }
 
-private fun parseHex(s: String): Color? =
+fun parseHex(s: String): Color? =
     s.trim().removePrefix("#").takeIf { it.length == 6 }?.toIntOrNull(16)?.let { Color(0xFF000000.toInt() or it) }
 
 /** The ink on a solid accent fill: whichever of white and the dark ink contrasts more. */

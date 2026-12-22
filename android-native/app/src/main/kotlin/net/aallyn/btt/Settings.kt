@@ -1,6 +1,7 @@
 package net.aallyn.btt
 
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CancellationException
@@ -26,6 +27,12 @@ object Settings {
     var uiScale by mutableStateOf(1f)
         private set
 
+    var font by mutableStateOf("system")
+        private set
+
+    /** Counts changes, so what reads `raw` while drawing draws again. */
+    private var revision by mutableIntStateOf(0)
+
     const val DEFAULT_ACCENT = "#5ec6ff"
 
     val locale: String get() = raw.optString("locale").ifEmpty { "en_US" }
@@ -36,6 +43,8 @@ object Settings {
     }
 
     fun pref(key: String): Any? = raw.optJSONObject("ui_preferences")?.opt(key)
+
+    fun flag(key: String, default: Boolean): Boolean = revision.let { raw.opt(key) as? Boolean ?: default }
 
     fun set(key: String, value: Any) {
         raw.put(key, value)
@@ -48,6 +57,13 @@ object Settings {
         changed()
     }
 
+    /** Drops the preferences that remember which tips were seen. */
+    fun resetTips() {
+        val prefs = raw.optJSONObject("ui_preferences") ?: return
+        prefs.keys().asSequence().filter { it.startsWith("onboarding_") || it.startsWith("hint_") }.toList().forEach(prefs::remove)
+        changed()
+    }
+
     /** Writes a waiting change now, for when the app leaves the screen. */
     fun flush() {
         if (!dirty) return
@@ -57,6 +73,8 @@ object Settings {
 
     private fun publish() {
         accent = raw.optString("accent_color").ifEmpty { DEFAULT_ACCENT }
+        font = raw.optString("app_font").ifEmpty { "system" }
+        revision++
         uiScale = raw.optDouble("ui_scale", 1.0).coerceIn(0.7, 1.5).toFloat()
     }
 

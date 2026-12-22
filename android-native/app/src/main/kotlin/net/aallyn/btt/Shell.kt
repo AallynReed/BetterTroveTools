@@ -60,6 +60,7 @@ import kotlinx.coroutines.launch
 import net.aallyn.btt.about.AboutScreen
 import net.aallyn.btt.calculators.CalculatorsScreen
 import net.aallyn.btt.gems.GemsScreen
+import net.aallyn.btt.settings.SettingsScreen
 import net.aallyn.btt.ui.Glyph
 import net.aallyn.btt.ui.GlyphIcon
 import net.aallyn.btt.ui.IconButton
@@ -74,6 +75,7 @@ import net.aallyn.btt.ui.Type
 enum class Screen(val title: String, val glyph: Glyph) {
     Calculators("nav.calculators", Glyph.Calculator),
     Gems("nav.gems_and_builds", Glyph.Gem),
+    Settings("nav.settings", Glyph.Gear),
     About("nav.about", Glyph.Heart),
 }
 
@@ -95,6 +97,7 @@ fun Shell(onShown: () -> Unit) {
                 when (screen) {
                     Screen.Calculators -> CalculatorsScreen(App.calculators, onShown)
                     Screen.Gems -> GemsScreen(App.gems, onShown)
+                    Screen.Settings -> SettingsScreen(App.settings, onShown)
                     Screen.About -> AboutScreen(App.about, onShown)
                 }
                 NoticeBar(Modifier.align(Alignment.BottomCenter))
@@ -175,10 +178,13 @@ private fun Sidebar(visible: Boolean, current: Screen, onSelect: (Screen) -> Uni
         if (requestLog) RequestLog { requestLog = false }
         HorizontalDivider(color = Ink.Hairline)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(Space.S3), Arrangement.spacedBy(Space.S1)) {
-            Screen.entries.filter { it != Screen.About }.forEach { NavItem(it.glyph, t(it.title), it == current) { onSelect(it) } }
+            Screen.entries.filter { it != Screen.About && it != Screen.Settings }.forEach { NavItem(it.glyph, t(it.title), it == current) { onSelect(it) } }
         }
         HorizontalDivider(color = Ink.Hairline)
-        Box(Modifier.padding(start = Space.S3, end = Space.S3, top = Space.S3)) {
+        Row(Modifier.padding(start = Space.S3, end = Space.S3, top = Space.S2)) {
+            IconButton(Screen.Settings.glyph, t(Screen.Settings.title), if (current == Screen.Settings) LocalAccent.current else Ink.Muted) { onSelect(Screen.Settings) }
+        }
+        Box(Modifier.padding(start = Space.S3, end = Space.S3)) {
             NavItem(Screen.About.glyph, t("nav.donate"), current == Screen.About, Ink.Donate) { onSelect(Screen.About) }
         }
         LanguagePicker(visible, Modifier.padding(Space.S3))

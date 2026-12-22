@@ -99,6 +99,23 @@ fun CheckRow(name: String, on: Boolean, onChange: (Boolean) -> Unit, modifier: M
     }
 }
 
+/** A setting's name and what it does. */
+@Composable
+fun Described(name: String, description: String, modifier: Modifier = Modifier) = Column(modifier) {
+    Text(name, fontWeight = FontWeight.Medium)
+    if (description.isNotEmpty()) Text(description, color = Ink.Muted, style = Type.Label)
+}
+
+@Composable
+fun ToggleRow(name: String, description: String, on: Boolean, onChange: (Boolean) -> Unit, modifier: Modifier = Modifier) = Row(
+    modifier.fillMaxWidth().clip(shape).toggleable(on, role = Role.Switch, onValueChange = onChange).heightIn(min = 48.dp),
+    Arrangement.spacedBy(Space.S4),
+    Alignment.CenterVertically,
+) {
+    Described(name, description, Modifier.weight(1f))
+    SwitchMark(on)
+}
+
 /** A figure under its name. */
 @Composable
 fun Figure(name: String, value: String, modifier: Modifier = Modifier) = Column(modifier.well().padding(horizontal = Space.S3, vertical = Space.S2)) {
@@ -124,9 +141,9 @@ fun Pager(page: Int, pages: Int, onPage: (Int) -> Unit) = Row(verticalAlignment 
     IconButton(Glyph.ChevronRight, t("native.next_page"), Ink.Text, page + 1 < pages) { onPage(page + 1) }
 }
 
-/** Asks before something that cannot be undone. */
+/** Asks before doing something. */
 @Composable
-fun ConfirmDialog(title: String, message: String, confirm: String, onClose: () -> Unit, onConfirm: () -> Unit) = BttDialog(
+fun ConfirmDialog(title: String, message: String, confirm: String, onClose: () -> Unit, kind: ButtonKind = ButtonKind.Danger, onConfirm: () -> Unit) = BttDialog(
     title,
     Glyph.Warning,
     onClose,
@@ -136,7 +153,7 @@ fun ConfirmDialog(title: String, message: String, confirm: String, onClose: () -
             BttButton(confirm, {
                 onClose()
                 onConfirm()
-            }, kind = ButtonKind.Danger)
+            }, kind = kind)
         }
     },
 ) { Text(message) }

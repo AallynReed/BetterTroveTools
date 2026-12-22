@@ -11,6 +11,8 @@ import androidx.compose.ui.unit.dp
 /** The desktop shell's line icons (native/src/ui/icons.rs): a 24 unit grid and one stroke weight. */
 enum class Glyph(path: String) {
     Bars("M4 6h16M4 12h16M4 18h16"),
+    Bell("M6 16v-5a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20.5a2 2 0 0 0 4 0"),
+    Gear("M9 12a3 3 0 1 0 6 0a3 3 0 1 0 -6 0zM5.5 12a6.5 6.5 0 1 0 13 0a6.5 6.5 0 1 0 -13 0zM12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"),
     Gem("M6.5 3.5h11L21.5 9 12 20.5 2.5 9zM2.5 9h19M9 3.5L12 9l3-5.5M12 20.5L9 9M12 20.5L15 9"),
     Calculator("M6 2.5h12v19H6zM9 6.5h6M9 11h.01M12 11h.01M15 11h.01M9 14.5h.01M12 14.5h.01M15 14.5h.01M9 18h6"),
     Heart("M12 20s-7.5-4.6-9.2-9.3A4.6 4.6 0 0 1 12 7.6a4.6 4.6 0 0 1 9.2 3.1C19.5 15.4 12 20 12 20z"),
