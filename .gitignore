@@ -25,19 +25,16 @@ tools/i18n/_batch.json
 tools/i18n/_apply_*.py
 
 
-# Node / Capacitor (Android build)
 node_modules/
+
+# Android build
 .gradle/
-android/local.properties
-android/app/release/
-android/capacitor-cordova-android-plugins/
 *.keystore
 *.jks
 # Defense in depth: even though the canonical release keystore lives at
 # ~/.android/btt-release/ (outside the repo), refuse to commit anything that
 # looks like keystore material if it lands inside the repo by accident.
 keystore.properties
-android/keystores/
 *.apk
 
 # Rust
