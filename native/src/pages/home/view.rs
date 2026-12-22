@@ -314,7 +314,7 @@ fn now_strip<'a>(state: &'a State) -> Option<El<'a>> {
         let d = &s.daily;
         cells.push(now_cell(buff_lead(d.icon.as_ref(), &d.emoji), rgb(model::hex(&d.color)), t("home.daily_buff"), t(&d.name), Some(label(tf("home.resets_in_time", &[("time", &model::countdown(model::next_reset(now), now))])).into()), false, Some(Message::Buffs(BuffKind::Daily))));
         let w = &s.weekly;
-        cells.push(now_cell(buff_lead(w.icon.as_ref(), &w.emoji), rgb(model::hex(&w.color)), t("home.weekly_buff"), t(&w.name), None, false, Some(Message::Buffs(BuffKind::Weekly))));
+        cells.push(now_cell(buff_lead(w.icon.as_ref(), &w.emoji), rgb(model::hex(&w.color)), t("home.weekly_buff"), t(&w.name), Some(label(tf("home.changes_in_time", &[("time", &model::countdown(model::next_week_reset(now), now))])).into()), false, Some(Message::Buffs(BuffKind::Weekly))));
     }
     if let Some(c) = &state.chaos {
         let cc = model::chaos_card(c, now);

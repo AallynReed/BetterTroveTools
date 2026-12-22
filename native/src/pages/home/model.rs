@@ -132,6 +132,12 @@ pub fn next_reset(now: i64) -> i64 {
     }
 }
 
+/// The next weekly buff change: Monday 00:00 at UTC-11.
+pub fn next_week_reset(now: i64) -> i64 {
+    let first = 4 * DAY + 11 * 3600;
+    first + ((now - first).div_euclid(7 * DAY) + 1) * 7 * DAY
+}
+
 /// en-US `toLocaleString()` of a number.
 pub fn grouped(n: f64) -> String {
     let rounded = (n * 1000.0).round() / 1000.0;
@@ -929,6 +935,9 @@ mod tests {
         let noon = 1_700_000_000 / DAY * DAY;
         assert_eq!(next_reset(noon), noon + 11 * 3600);
         assert_eq!(next_reset(noon + 11 * 3600), noon + DAY + 11 * 3600);
+        // 2026-12-21 is a Monday; 11:00 UTC that day is 1797850800.
+        assert_eq!(next_week_reset(1797850800 - 1), 1797850800);
+        assert_eq!(next_week_reset(1797850800), 1797850800 + 7 * DAY);
     }
 
     #[test]
