@@ -43,6 +43,16 @@ fn gems_text_ids_resolve() {
 }
 
 #[test]
+fn gems_builds_decode_for_every_goal() {
+    for goal in ["Light", "Farm", "Health"] {
+        let cfg = json!({"character": "Boomeranger", "subclass": "Knight", "build_type": goal, "ally": "boot_clown", "ally_buff": true, "high_precision": false, "food": "", "light": 0, "critical_damage_count": 3, "berserker_battler": false, "litany": false, "subclass_active": false, "no_face": false, "star_chart": "", "bounty_hunt": false});
+        let reply = call("calculate_gem_builds", vec![cfg]);
+        let builds: Vec<super::api::Build> = serde_json::from_value(reply["builds"].clone()).unwrap_or_else(|e| panic!("{goal}: {e}"));
+        assert!(!builds.is_empty(), "{goal}: no builds");
+    }
+}
+
+#[test]
 #[ignore]
 fn gems_probe_shapes() {
     let out = PathBuf::from(SCRATCH).join("probe");

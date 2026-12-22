@@ -105,7 +105,8 @@ pub struct Build {
     pub bonus_dmg: f64,
     pub crit_bonus: f64,
     pub total_dmg: f64,
-    pub class_bonus: f64,
+    /// Absent when the class has no bonus for the damage type.
+    pub class_bonus: Option<f64>,
     pub coefficient: f64,
 }
 

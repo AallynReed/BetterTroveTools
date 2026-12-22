@@ -448,7 +448,7 @@ pub fn update(state: &mut State, msg: Msg, cx: &mut Cx) -> Task<Msg> {
         Msg::CopyStats(i) => {
             let Some(b) = state.builds.get(i) else { return Task::none() };
             let hp = state.hp();
-            let class_bonus = if b.class_bonus != 0.0 { format!(" + {}%", fmt::js(b.class_bonus)) } else { String::new() };
+            let class_bonus = b.class_bonus.filter(|v| *v != 0.0).map(|v| format!(" + {}%", fmt::js(v))).unwrap_or_default();
             let lines = [
                 format!("{}: #{}", t("gems.gem_builds.build_rank"), b.rank),
                 format!("{}: {}", t("gems.gem_builds.build"), fmt_layout(&b.layout)),
@@ -763,7 +763,7 @@ fn build_tooltip<'a>(state: &'a State, b: &'a Build) -> El<'a, Msg> {
         let v = g.values.iter().zip(&g.stats).map(|(n, s)| format!("{n} {s}")).collect::<Vec<_>>().join(" \u{00b7} ");
         col = col.push(line(g.name, v));
     }
-    let class_bonus = if b.class_bonus != 0.0 { format!(" + {}%", fmt::js(b.class_bonus)) } else { String::new() };
+    let class_bonus = b.class_bonus.filter(|v| *v != 0.0).map(|v| format!(" + {}%", fmt::js(v))).unwrap_or_default();
     col = col.push(divider());
     col = col.push(line(t("common.light"), fmt::num(b.light, hp)));
     col = col.push(line(t("gems.gem_builds.base_dmg"), fmt::int(b.base_dmg, hp)));
@@ -849,7 +849,7 @@ fn results_panel(state: &State) -> El<'_, Msg> {
         let best = state.builds[0].coefficient;
         let start = state.page * PER_PAGE;
         for (i, b) in state.builds.iter().enumerate().skip(start).take(PER_PAGE) {
-            let bonus: El<'_, Msg> = if b.class_bonus != 0.0 { row![body(format!("{}%", fmt::dec(b.bonus_dmg, 2, hp))), accent_text(format!(" + {}%", fmt::js(b.class_bonus)))].align_y(Alignment::Center).into() } else { body(format!("{}%", fmt::dec(b.bonus_dmg, 2, hp))).into() };
+            let bonus: El<'_, Msg> = if let Some(bonus) = b.class_bonus.filter(|v| *v != 0.0) { row![body(format!("{}%", fmt::dec(b.bonus_dmg, 2, hp))), accent_text(format!(" + {}%", fmt::js(bonus)))].align_y(Alignment::Center).into() } else { body(format!("{}%", fmt::dec(b.bonus_dmg, 2, hp))).into() };
             let crit: El<'_, Msg> = if b.crit_bonus != 0.0 { row![body(format!("{}%", fmt::dec(b.crit_dmg, 1, hp))), accent_text(format!(" + {}%", fmt::dec(b.crit_bonus, 1, hp)))].align_y(Alignment::Center).into() } else { body(format!("{}%", fmt::dec(b.crit_dmg, 1, hp))).into() };
             let diff: El<'_, Msg> = if b.rank == 1 { accent_text(t("gems.gem_builds.best")).font(weight(Weight::Bold)).into() } else { danger_text(format!("-{}%", fmt::dec(gap_pct(best, b.coefficient), 3, hp))).into() };
             let layout = tip(plain(body(fmt_layout(&b.layout)), Some(Msg::Copy(fmt_layout(&b.layout), "gems.gem_builds.copied_build_layout_to_clipboard"))), t("gems.gem_builds.click_to_copy"));
