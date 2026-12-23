@@ -9,9 +9,23 @@ use crate::ui::images::{self, Look, Src};
 use crate::ui::theme::*;
 use crate::ui::widgets::*;
 
+/// A card whose content scrolls, with the scrollbar in the card's right padding.
+pub fn scroll_card<'a, M: 'a>(content: impl Into<El<'a, M>>, footer: Option<El<'a, M>>, title: Option<String>) -> El<'a, M> {
+    let inset = iced::Padding { right: SURFACE_PADDING, ..Default::default() };
+    let mut col = column![].spacing(S3);
+    if let Some(title) = title {
+        col = col.push(heading(title));
+    }
+    col = col.push(scroll(container(content).padding(inset)));
+    if let Some(footer) = footer {
+        col = col.push(container(footer).padding(inset));
+    }
+    card(col).padding(iced::Padding { right: 0.0, ..iced::Padding::new(SURFACE_PADDING) }).height(Length::Fill).into()
+}
+
 /// A select over `options` showing the one whose key is `current`.
 pub fn choose<'a, M: Clone + 'a>(options: Vec<Choice>, current: &str, f: impl Fn(String) -> M + 'a) -> El<'a, M> {
-    choice_select(options, current, Length::Fixed(220.0), f)
+    choice_select(options, current, Length::Fill, f)
 }
 
 fn floating<'a, M: 'a>(content: impl Into<El<'a, M>>) -> container::Container<'a, M> {

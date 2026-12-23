@@ -19,6 +19,12 @@ use crate::ui::widgets::*;
 const INVENTORY: usize = 104;
 const EQUIPPED: usize = 12;
 const SLOT: f32 = 52.0;
+const EQUIPPED_WIDTH: f32 = 300.0;
+/// Three slots, the divider and their gaps fill a framed row.
+const EQUIPPED_SLOT: f32 = (EQUIPPED_WIDTH - 2.0 * SURFACE_PADDING - 2.0 * S2 - 3.0 * S2 - 1.0) / 3.0;
+const INVENTORY_COLUMNS: f32 = 6.0;
+const NARROW: f32 = 1000.0;
+const NARROW_COLUMNS: f32 = 3.0;
 
 /// Element hues from the game, used only to tell the rows apart as the web does.
 fn element_color(name: &str) -> Color {
@@ -721,11 +727,9 @@ fn tooltip_card<'a>(state: &State, gem: &Value) -> El<'a, Msg> {
     col.into()
 }
 
-fn slot_box<'a>(content: El<'a, Msg>, tone: Option<Color>, hint: bool, selected: bool) -> El<'a, Msg> {
+fn slot_box<'a>(content: El<'a, Msg>, size: f32, tone: Option<Color>, hint: bool, selected: bool) -> El<'a, Msg> {
     container(content)
-        .width(SLOT)
-        .height(SLOT)
-        .center(Length::Fixed(SLOT))
+        .center(Length::Fixed(size))
         .style(move |theme| {
             let color = if selected {
                 accent(theme)
@@ -740,6 +744,10 @@ fn slot_box<'a>(content: El<'a, Msg>, tone: Option<Color>, hint: bool, selected:
 }
 
 fn slot<'a>(state: &'a State, pane: Pane, idx: usize, placeholder: Option<String>) -> El<'a, Msg> {
+    let size = match pane {
+        Pane::Inventory => SLOT,
+        Pane::Equipped => EQUIPPED_SLOT,
+    };
     let gem = state.at(pane, idx);
     let selected = state.source == Some((pane, idx)) && state.selected.is_some();
     let picked = state.moving == Some(Some((pane, idx)));
@@ -756,13 +764,13 @@ fn slot<'a>(state: &'a State, pane: Pane, idx: usize, placeholder: Option<String
         };
     let inner: El<'a, Msg> = if gem.is_null() {
         match placeholder {
-            Some(p) => tip(container(picture(&[p], SLOT * 0.6, SLOT * 0.6)).style(|_| container::Style { text_color: None, ..Default::default() }).padding(0), t("gems.gem_simulator.expected_slot_gem")),
-            None => Space::new().width(SLOT).height(SLOT).into(),
+            Some(p) => tip(container(picture(&[p], size * 0.6, size * 0.6)).style(|_| container::Style { text_color: None, ..Default::default() }).padding(0), t("gems.gem_simulator.expected_slot_gem")),
+            None => Space::new().width(size).height(size).into(),
         }
     } else {
-        hover(gem_face(gem, SLOT - 4.0), tooltip_card(state, gem))
+        hover(gem_face(gem, size - 4.0), tooltip_card(state, gem))
     };
-    let boxed = slot_box(inner, picked.then_some(WARNING), hint, selected);
+    let boxed = slot_box(inner, size, picked.then_some(WARNING), hint, selected);
     let clickable = plain(boxed, Some(Msg::Place(pane, idx)));
     let area = context_area(clickable, Msg::Menu(pane, idx));
     let dropped = move |key, _| from_key(key).filter(|f| *f != Some((pane, idx))).map(|f| Msg::Drop(f, Some((pane, idx))));
@@ -799,17 +807,13 @@ fn equipped_panel(state: &State) -> El<'_, Msg> {
         for (k, (ty, idx)) in slots.iter().enumerate() {
             r = r.push(slot(state, Pane::Equipped, *idx, Some(format!("assets/gems/gem_types/{ty}/elements/{el}.png"))));
             if k == 1 {
-                r = r.push(container(Space::new().width(1).height(SLOT - 10.0)).style(move |_| container::Style { background: Some(Background::Color(alpha(color, 0.6))), ..Default::default() }));
+                r = r.push(container(Space::new().width(1).height(EQUIPPED_SLOT - 10.0)).style(move |_| container::Style { background: Some(Background::Color(alpha(color, 0.6))), ..Default::default() }));
             }
         }
-        let framed = container(r).padding(S2).style(move |_| container::Style { border: border(alpha(color, 0.7), RADIUS_CONTROL), ..Default::default() });
-        col = col.push(column![text(name, FS_LABEL, color, Weight::Bold), framed].spacing(S1));
-    }
-    let mut toggles: Vec<El<'_, Msg>> = Vec::new();
-    for (name, id) in &state.lookups.elements {
-        let on = state.toggles.get(&id.to_string()).and_then(Value::as_bool).unwrap_or(false);
-        let id = *id;
-        toggles.push(row![toggle(on, move |b| Msg::Toggle(id, b)), text(t(&gem_name(name)), FS_LABEL, element_color(&gem_name(name)), Weight::Semibold)].spacing(S1).align_y(Alignment::Center).into());
+        let framed = container(r).padding(S2).width(Length::Fill).style(move |_| container::Style { border: border(alpha(color, 0.7), RADIUS_CONTROL), ..Default::default() });
+        let on = state.toggles.get(&el.to_string()).and_then(Value::as_bool).unwrap_or(false);
+        let head = row![text(name, FS_LABEL, color, Weight::Bold), Space::new().width(Length::Fill), toggle(on, move |b| Msg::Toggle(el, b))].align_y(Alignment::Center);
+        col = col.push(column![head, framed].spacing(S1));
     }
     let (pr, totals) = state.totals();
     let mut grid = Column::new().spacing(S2);
@@ -824,8 +828,8 @@ fn equipped_panel(state: &State) -> El<'_, Msg> {
         grid = grid.push(r);
     }
     let total = text(t("gems.gem_simulator.total_power_rank_pr").replace("{pr}", &fmt::js(pr)), FS_HEADING, INK, Weight::Bold).style(|theme: &iced::Theme| iced::widget::text::Style { color: Some(accent(theme)) });
-    col = col.push(Row::with_children(toggles).spacing(S3).wrap()).push(well(column![container(total).center_x(Length::Fill), divider(), grid].spacing(S2)));
-    card(scroll(container(col).padding(iced::Padding { right: 10.0, ..Default::default() }))).height(Length::Fill).into()
+    col = col.push(well(column![container(total).center_x(Length::Fill)].spacing(S2).extend((!totals.is_empty()).then(|| [divider(), grid.into()]).into_iter().flatten())));
+    scroll_card(col, None, None)
 }
 
 fn lookup_options(table: &[(String, i64)]) -> Vec<Choice> {
@@ -836,10 +840,10 @@ fn lookup_options(table: &[(String, i64)]) -> Vec<Choice> {
 
 fn forge_panel(state: &State) -> El<'_, Msg> {
     let l = &state.lookups;
-    let restriction: El<'_, Msg> = if state.c_type == "1" { choose(lookup_options(&l.restrictions), &state.c_restriction, Msg::CRestriction) } else { field(&format!("({})", t("common.none")), "", None::<fn(String) -> Msg>).into() };
+    let restriction: El<'_, Msg> = if state.c_type == "1" { choice_select(lookup_options(&l.restrictions), &state.c_restriction, Length::Fill, Msg::CRestriction) } else { field(&format!("({})", t("common.none")), "", None::<fn(String) -> Msg>).into() };
     let form = column![
-        row![labelled(label(t("common.type")).into(), choose(lookup_options(&l.types), &state.c_type, Msg::CType)), labelled(label(t("common.tier")).into(), choose(lookup_options(&l.tiers), &state.c_tier, Msg::CTier))].spacing(CONTROL_GAP),
-        row![labelled(label(t("common.element")).into(), choose(lookup_options(&l.elements), &state.c_element, Msg::CElement)), labelled(label(t("common.restriction")).into(), restriction)].spacing(CONTROL_GAP),
+        row![labelled(label(t("common.type")).into(), choice_select(lookup_options(&l.types), &state.c_type, Length::Fill, Msg::CType)), labelled(label(t("common.tier")).into(), choice_select(lookup_options(&l.tiers), &state.c_tier, Length::Fill, Msg::CTier))].spacing(CONTROL_GAP),
+        row![labelled(label(t("common.element")).into(), choice_select(lookup_options(&l.elements), &state.c_element, Length::Fill, Msg::CElement)), labelled(label(t("common.restriction")).into(), restriction)].spacing(CONTROL_GAP),
         row![
             labelled(row![label(t("common.level")), Space::new().width(Length::Fill), text(fmt::js(f64::from(state.c_level)), FS_LABEL, INK, Weight::Bold)].into(), slider(1.0..=35.0, state.c_level, 1.0, Msg::CLevel)),
             labelled(row![label(t("gems.gem_simulator.augment")), help(t("gems.gem_simulator.how_far_the_generated_gem_s_stats_are_al_ed1cc0")), Space::new().width(Length::Fill), text(fmt::js(f64::from(state.c_augment)), FS_LABEL, INK, Weight::Bold)].spacing(S1).align_y(Alignment::Center).into(), slider(0.0..=100.0, state.c_augment, 1.0, Msg::CAugment)),
@@ -847,10 +851,11 @@ fn forge_panel(state: &State) -> El<'_, Msg> {
         .spacing(CONTROL_GAP),
         row![
             checkbox(t("gems.gem_simulator.random_augment"), state.c_random, Msg::CRandom),
-            Space::new().width(Length::Fill),
             button(Kind::Primary, None, if state.busy == Some(Busy::Generating) { "\u{2026}".into() } else { t("gems.gem_simulator.generate_random_gem") }, state.busy.is_none().then_some(Msg::Generate)),
         ]
-        .align_y(Alignment::Center),
+        .spacing(S4)
+        .align_y(Alignment::Center)
+        .wrap(),
     ]
     .spacing(CONTROL_GAP);
     let mut col = column![heading(t("gems.gem_simulator.gem_forge")), form, divider()].spacing(S3);
@@ -863,7 +868,7 @@ fn forge_panel(state: &State) -> El<'_, Msg> {
     .spacing(S2)
     .align_y(Alignment::Center);
     col = col.push(divider()).push(trash);
-    card(scroll(container(col).padding(iced::Padding { right: 10.0, ..Default::default() }))).height(Length::Fill).into()
+    scroll_card(col, None, None)
 }
 
 fn bar_color(v: f64) -> Color {
@@ -879,11 +884,11 @@ fn bar_color(v: f64) -> Color {
 fn details<'a>(state: &'a State, g: &'a Value) -> El<'a, Msg> {
     let name = g["gem_name"].as_str().filter(|s| !s.is_empty()).map(t).unwrap_or_else(|| format!("({})", t("gems.gem_simulator.unnamed_gem")));
     let info = column![
-        row![label(t("gems.gem_simulator.power")), text(g["power_rank"].as_f64().map(fmt::js).unwrap_or_default(), FS_BODY, INK, Weight::Bold)].spacing(S1),
-        row![label(t("gems.gem_simulator.level")), text(fmt::js(num(&g["level"])), FS_BODY, INK, Weight::Bold)].spacing(S1),
-        row![label(t("gems.gem_simulator.type")), text(state.type_name(&g["type"]), FS_BODY, INK, Weight::Bold)].spacing(S1),
-        row![label(t("gems.gem_simulator.tier")), text(state.tier_name(&g["tier"]), FS_BODY, INK, Weight::Bold)].spacing(S1),
-        row![label(t("gems.gem_simulator.quality")), text(format!("{}%", fmt::fixed(num(&g["quality"]) * 100.0, 1)), FS_BODY, INK, Weight::Bold)].spacing(S1),
+        row![label(t("gems.gem_simulator.power")), text(g["power_rank"].as_f64().map(fmt::js).unwrap_or_default(), FS_BODY, INK, Weight::Bold)].spacing(S1).align_y(Alignment::Center),
+        row![label(t("gems.gem_simulator.level")), text(fmt::js(num(&g["level"])), FS_BODY, INK, Weight::Bold)].spacing(S1).align_y(Alignment::Center),
+        row![label(t("gems.gem_simulator.type")), text(state.type_name(&g["type"]), FS_BODY, INK, Weight::Bold)].spacing(S1).align_y(Alignment::Center),
+        row![label(t("gems.gem_simulator.tier")), text(state.tier_name(&g["tier"]), FS_BODY, INK, Weight::Bold)].spacing(S1).align_y(Alignment::Center),
+        row![label(t("gems.gem_simulator.quality")), text(format!("{}%", fmt::fixed(num(&g["quality"]) * 100.0, 1)), FS_BODY, INK, Weight::Bold)].spacing(S1).align_y(Alignment::Center),
     ]
     .spacing(2);
     let mut col = column![container(text(name, FS_HEADING, INK, Weight::Bold)).center_x(Length::Fill), row![crate::ui::drag::source(gem_face(g, 88.0), BIG_SLOT_KEY), well(info)].spacing(S3).align_y(Alignment::Center)].spacing(S3);
@@ -895,10 +900,11 @@ fn details<'a>(state: &'a State, g: &'a Value) -> El<'a, Msg> {
             let value = num(&c["value"]);
             let fill = (value as f32).clamp(0.0, 1.0);
             let color = bar_color(value);
-            let bar = container(container(Space::new()).width(Length::FillPortion(((fill * 1000.0) as u16).max(1))).height(4).style(move |_| container::Style { background: Some(Background::Color(color)), border: border(color, 2.0), ..Default::default() }))
+            let share = ((fill * 1000.0) as u16).clamp(1, 999);
+            let filled = container(Space::new()).width(Length::FillPortion(share)).height(4).style(move |_| container::Style { background: Some(Background::Color(color)), border: border(color, 2.0), ..Default::default() });
+            let bar = container(row![filled, Space::new().width(Length::FillPortion(1000 - share))])
                 .width(Length::Fill)
-                .style(|_| container::Style { background: Some(Background::Color(RAISED)), border: border(HAIRLINE, 2.0), ..Default::default() });
-            let bar = row![bar, Space::new().width(Length::FillPortion((((1.0 - fill) * 1000.0) as u16).max(1)))];
+                .style(|_| container::Style { background: Some(Background::Color(RAISED)), border: border(Color::TRANSPARENT, 2.0), ..Default::default() });
             chips = chips.push(column![label(format!("{}%", fmt::fixed(num(&c["real_value"]) * 100.0, 0))).color(INK), bar].spacing(2).width(56));
         }
         let on = state.stat_idx == i;
@@ -952,7 +958,7 @@ fn inventory_panel(state: &State) -> El<'_, Msg> {
     let slots: Vec<El<'_, Msg>> = (0..state.inventory.len()).map(|i| slot(state, Pane::Inventory, i, None)).collect();
     let grid = Row::with_children(slots).spacing(S1).wrap();
     let sync = button(Kind::Primary, None, if state.busy == Some(Busy::Syncing) { "\u{2026}".into() } else { t("gems.gem_simulator.sync_inventory_bases") }, state.busy.is_none().then_some(Msg::Sync));
-    card(column![heading(t("gems.gem_simulator.inventory")), scroll(container(grid).padding(iced::Padding { right: 10.0, ..Default::default() })).height(Length::Fill), sync].spacing(S3)).height(Length::Fill).into()
+    scroll_card(grid, Some(sync), Some(t("gems.gem_simulator.inventory")))
 }
 
 pub fn view(state: &State) -> El<'_, Msg> {
@@ -966,15 +972,17 @@ pub fn view(state: &State) -> El<'_, Msg> {
     if state.moving.is_some() {
         page = page.push(well(row![icon(Icon::Info, 14.0, MUTED), body(t("native.gems.place_gem_hint")).width(Length::Fill), button(Kind::Ghost, None, t("common.cancel"), Some(Msg::CancelMove))].spacing(S2).align_y(Alignment::Center)));
     }
-    page.push(
+    page.push(iced::widget::responsive(move |size| {
+        let columns = if size.width < NARROW { NARROW_COLUMNS } else { INVENTORY_COLUMNS };
         row![
-            container(equipped_panel(state)).width(Length::Fixed(300.0)).height(Length::Fill),
+            container(equipped_panel(state)).width(Length::Fixed(EQUIPPED_WIDTH)).height(Length::Fill),
             container(forge_panel(state)).width(Length::Fill).height(Length::Fill),
-            container(inventory_panel(state)).width(Length::Fixed(6.0 * (SLOT + S1) + 2.0 * SURFACE_PADDING + 12.0)).height(Length::Fill),
+            container(inventory_panel(state)).width(Length::Fixed(columns * (SLOT + S1) - S1 + 2.0 * SURFACE_PADDING)).height(Length::Fill),
         ]
         .spacing(SURFACE_GAP)
-        .height(Length::Fill),
-    )
+        .height(Length::Fill)
+        .into()
+    }))
     .into()
 }
 
