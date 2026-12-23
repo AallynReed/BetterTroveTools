@@ -63,6 +63,9 @@ enum class Glyph(path: String) {
     Import("M14 3.5H6v17h12V7.5zM14 3.5v4h4M12 10.5v6M9.5 14l2.5 2.5 2.5-2.5"),
     Info("M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0zM12 11v5.5M12 7.5h.01"),
     CircleCheck("M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0zM8 12.5l3 3 5-6"),
+    YouTube("M6.5 5h11a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-11a4 4 0 0 1 -4 -4v-6a4 4 0 0 1 4 -4zM10 9l5.2 3-5.2 3z"),
+    Twitch("M6.5 3h13.5v10l-4.5 4.5H12L8.5 21v-3.5H4V5.5zM11.5 7.5v4.5M16 7.5v4.5"),
+    Bilibili("M6 7h12a3 3 0 0 1 3 3v7a3 3 0 0 1 -3 3h-12a3 3 0 0 1 -3 -3v-7a3 3 0 0 1 3 -3zM8 3.5L11 7M16 3.5L13 7M8.5 12v2M15.5 12v2"),
     ;
 
     val vector: ImageVector by lazy {

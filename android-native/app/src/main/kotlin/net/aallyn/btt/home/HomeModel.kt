@@ -22,6 +22,7 @@ import net.aallyn.btt.gems.objects
 import net.aallyn.btt.gems.strings
 import net.aallyn.btt.gems.text
 import net.aallyn.btt.reason
+import net.aallyn.btt.ui.Glyph
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
@@ -41,7 +42,7 @@ data class Feed<T>(val items: List<T> = emptyList(), val loading: Boolean = true
 
 data class Media(val url: String, val thumb: String, val title: String, val channel: String, val published: Long?, val viewers: Long?, val verified: Boolean)
 
-enum class Platform(val title: String) { Bilibili("BiliBili"), YouTube("YouTube"), Twitch("Twitch") }
+enum class Platform(val title: String, val glyph: Glyph) { Bilibili("BiliBili", Glyph.Bilibili), YouTube("YouTube", Glyph.YouTube), Twitch("Twitch", Glyph.Twitch) }
 
 data class Event(val name: String, val category: String, val url: String, val image: String, val start: Long, val end: Long)
 

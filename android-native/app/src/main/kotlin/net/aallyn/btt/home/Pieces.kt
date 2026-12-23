@@ -60,7 +60,7 @@ internal fun Kind.glyph() = when (this) {
 
 /** A choice or a toggle in a row of them. */
 @Composable
-internal fun Pill(text: String, on: Boolean, onClick: () -> Unit, count: Int? = null) {
+internal fun Pill(text: String, on: Boolean, onClick: () -> Unit, count: Int? = null, glyph: Glyph? = null) {
     val accent = LocalAccent.current
     Row(
         Modifier.minimumInteractiveComponentSize().clip(CircleShape).background(if (on) accent.copy(alpha = 0.14f) else Color.Transparent)
@@ -70,6 +70,7 @@ internal fun Pill(text: String, on: Boolean, onClick: () -> Unit, count: Int? = 
         Alignment.CenterVertically,
     ) {
         val ink = if (on) accent else Ink.Muted
+        if (glyph != null) GlyphIcon(glyph, 16.dp, ink)
         Text(text, color = ink, style = Type.Label, fontWeight = FontWeight.SemiBold)
         if (count != null) Text(count.toString(), color = ink, style = Type.Label)
     }

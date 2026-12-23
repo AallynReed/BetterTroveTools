@@ -104,7 +104,7 @@ internal fun SectionCard(model: HomeModel, section: Section, index: Int, count: 
 @Composable
 private fun Streams(model: HomeModel) {
     val context = LocalContext.current
-    Pills { model.platforms.forEach { p -> Pill(p.title, p == model.platform, { model.pick(p) }) } }
+    Pills { model.platforms.forEach { p -> Pill(p.title, p == model.platform, { model.pick(p) }, glyph = p.glyph) } }
     Text(t("home.results_are_pulled_from_platform_search_516ec8", "platform" to model.platform.title), color = Ink.Muted, style = Type.Label)
     val feed = model.media
     if (feed.items.isNotEmpty()) {
