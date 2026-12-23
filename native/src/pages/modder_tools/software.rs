@@ -49,6 +49,13 @@ fn category_icon(key: &str) -> Icon {
     }
 }
 
+fn category_name(key: &str) -> String {
+    match key {
+        "vfx" | "ui" => t(key).to_uppercase(),
+        _ => capitalize(&t(key)),
+    }
+}
+
 fn capitalize(s: &str) -> String {
     let mut c = s.chars();
     c.next().map(|f| f.to_uppercase().chain(c).collect()).unwrap_or_default()
@@ -82,8 +89,8 @@ pub fn view() -> El<'static, Page> {
         Ok(cats) => {
             for (key, cat) in cats {
                 let glyph = category_icon(key);
-                col = col.push(row![icon(glyph, 16.0, MUTED), heading(capitalize(&t(key)))].spacing(S2).align_y(Alignment::Center)).push(divider());
-                col = col.push(wrap(cat.software.iter().map(|sw| badge_for(sw, glyph)).collect()));
+                let group = column![row![icon(glyph, 16.0, MUTED), heading(category_name(key))].spacing(S2).align_y(Alignment::Center), divider(), wrap(cat.software.iter().map(|sw| badge_for(sw, glyph)).collect())].spacing(S2);
+                col = col.push(iced::widget::container(group).padding(iced::Padding { top: S2, ..Default::default() }));
             }
         }
     }
@@ -99,6 +106,6 @@ mod tests {
         let cats = catalog().as_ref().unwrap();
         assert_eq!(cats[0].0, "blueprints");
         assert!(cats.iter().all(|(_, c)| !c.software.is_empty()));
-        assert_eq!(capitalize("vfx"), "Vfx");
+        assert_eq!((category_name("vfx"), category_name("sound")), ("VFX".into(), "Sound".into()));
     }
 }

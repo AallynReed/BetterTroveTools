@@ -899,7 +899,7 @@ fn mod_card<'a>(st: &'a State, s: Source, i: usize) -> Element<'a, Message> {
         Source::Trovesaurus => t("common.open_in_trovesaurus"),
     };
     let url = if s == Source::Trovesaurus { ts_url(c) } else { c.page_url.clone() };
-    let mut top = row![container(tip(link(c.name.clone(), FS_BODY, true, Some(m(s, Msg::Open(url)))), open_title)).width(Length::Fill).clip(true)].spacing(S1).align_y(Alignment::Center);
+    let mut top = row![faded(tip(link(c.name.clone(), FS_BODY, true, Some(m(s, Msg::Open(url)))), open_title))].spacing(S1).align_y(Alignment::Center);
     if c.installed && s != Source::Modpacks {
         top = top.push(corner(Icon::Trash, t("common.delete_installed_mod"), true, (!c.deleting).then(|| m(s, Msg::Delete(key())))));
     }

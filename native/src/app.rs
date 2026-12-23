@@ -912,7 +912,7 @@ impl App {
         if !narrow {
             let langs: Vec<Choice> = i18n::languages().iter().map(|l| Choice { key: l.code.to_string(), text: format!("{} ({}%)", l.name, l.percent) }).collect();
             let current = langs.iter().find(|c| c.key == self.shared.language).cloned();
-            footer = footer.push(column![micro(t("app.language"), MUTED), select(langs, current, Message::RailLanguage)].spacing(S1));
+            footer = footer.push(column![micro(t("app.language"), MUTED), select_width(langs, current, Length::Fill, Message::RailLanguage)].spacing(S1));
             let clock = column![micro(t("app.server_time"), MUTED), label(self.clock.0.clone()), text(self.clock.1.clone(), FS_HEADING, INK, iced::font::Weight::Bold), label(t("app.click_for_time_zones_and_converter"))].spacing(2);
             let clock = iced::widget::button(clock).width(Length::Fill).padding([S2, S3]).on_press(Message::TimesOpen(true)).style(|theme, status| {
                 let hot = matches!(status, iced::widget::button::Status::Hovered | iced::widget::button::Status::Pressed);

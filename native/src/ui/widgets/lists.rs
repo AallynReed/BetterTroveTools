@@ -204,9 +204,14 @@ pub fn virtual_grid_id<'a, M: 'a>(
 ) -> El<'a, M> {
     expect(grid.id, at.y);
     responsive(move |size: Size| {
-        let (columns, width) = grid.columns(size.width);
+        let (columns, mut width) = grid.columns(size.width);
+        let mut beside = 12.0;
         let pitch = grid.cell.height + grid.gap;
         let (all, total) = lines(count, &sections, columns, pitch, grid.header);
+        if total <= size.height {
+            beside = 0.0;
+            width = ((size.width - grid.gap * (columns as f32 - 1.0)) / columns as f32).floor().max(grid.cell.width);
+        }
         let (lo, hi) = (at.y - pitch, at.y + size.height + pitch);
         let mut col = Column::new().width(Length::Fill);
         let mut top = 0.0;
@@ -223,7 +228,7 @@ pub fn virtual_grid_id<'a, M: 'a>(
                 col = col.push(Space::new().height(top));
             }
             match line {
-                Line::Header(s) => col = col.push(container(header(*s)).height(*h).width(Length::Fill).align_y(Alignment::Center)),
+                Line::Header(s) => col = col.push(container(header(*s)).padding(iced::Padding::ZERO.right(beside)).height(*h).width(Length::Fill).align_y(Alignment::Center)),
                 Line::Cells(a, b) => {
                     let mut r = Row::new().spacing(grid.gap).height(*h).align_y(Alignment::Start);
                     for i in *a..*b {

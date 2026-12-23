@@ -316,7 +316,7 @@ pub fn view<'a>(state: &'a State, shared: &'a Shared) -> Element<'a, Message> {
                 Some(Ok(text)) => text.clone(),
                 Some(Err(e)) => e.clone(),
             };
-            let body = container(scroll(text(text_value, FS_BODY, INK, iced::font::Weight::Normal).font(iced::Font::MONOSPACE)).height(Length::Shrink)).max_height(520.0);
+            let body = container(scroll(text(text_value, FS_BODY, INK, iced::font::Weight::Normal).font(iced::Font::MONOSPACE).width(Length::Fill)).height(Length::Shrink)).max_height(520.0);
             modal(base, dialog(t("about.app_license"), Some(Icon::File), body, vec![], close.clone(), 720.0), close)
         }
     }

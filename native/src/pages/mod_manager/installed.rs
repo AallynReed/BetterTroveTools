@@ -1666,7 +1666,7 @@ fn toolbar<'a>(page: &'a Page, shared: &'a Shared) -> Element<'a, Message> {
         .align_y(Alignment::Center)
     ]
     .spacing(S1)
-    .width(Length::FillPortion(3))]
+    .width(Length::FillPortion(1))]
     .spacing(S4)
     .align_y(Alignment::End);
     if HUB {
@@ -1693,7 +1693,7 @@ fn toolbar<'a>(page: &'a Page, shared: &'a Shared) -> Element<'a, Message> {
                 .align_y(Alignment::Center)
             ]
             .spacing(S1)
-            .width(Length::FillPortion(2)),
+            .width(Length::FillPortion(1)),
         );
     }
 
@@ -1722,7 +1722,7 @@ fn toolbar<'a>(page: &'a Page, shared: &'a Shared) -> Element<'a, Message> {
         .push(btn(Kind::Secondary, Some(Icon::Paste), t("mod_manager.paste_share_code"), None, (!none).then(|| m(Msg::ImportOpen))))
         .push(row![toggle(auto_on, |_| m(Msg::AutoUpdate)), tip(body(t("mod_manager.auto_update")), t("mod_manager.auto_update_title"))].spacing(S2).align_y(Alignment::Center))
         .push(btn(Kind::Ghost, Some(Icon::Wrench), t("mod_manager.maintenance"), None, Some(m(Msg::Maintenance))));
-    let mut col = column![context, wrap(vec![actions.into()])].spacing(S3);
+    let mut col = column![context, actions.wrap()].spacing(S3);
     if st.maintenance {
         col = col.push(
             row![
@@ -1790,7 +1790,7 @@ fn mod_card<'a>(st: &'a State, i: usize) -> Element<'a, Message> {
         Some(u) => tip(link(x.name.clone(), FS_BODY, true, (!st.select_mode).then(|| Message::OpenUrl(u.clone()))), if x.hub.is_some() { t("mods_hub.open_in_hub") } else { tf("mod_manager.title_click_to_view_on_trovesaurus", &[("title", &x.name)]) }),
         None => text(x.name.clone(), FS_BODY, INK, iced::font::Weight::Semibold).wrapping(iced::widget::text::Wrapping::None).into(),
     };
-    top = top.push(container(title).width(Length::Fill).clip(true));
+    top = top.push(if x.enabled { faded(title) } else { container(title).width(Length::Fill).clip(true).into() });
     if logic::can_manage(x) && !st.select_mode {
         top = top.push(corner(if x.locked { Icon::Lock } else { Icon::Unlock }, t(if x.locked { "mod_manager.unlock_updates" } else { "mod_manager.lock_updates" }), false, (busy.is_none()).then(|| m(Msg::Lock(path())))));
         top = top.push(corner(Icon::Trash, t("common.delete_mod"), true, (busy.is_none()).then(|| m(Msg::Delete(path())))));

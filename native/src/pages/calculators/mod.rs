@@ -323,13 +323,13 @@ fn cards<'a>(items: Vec<Element<'a, Message>>, max_width: Option<f32>) -> Elemen
             col = col.push(line);
             i += columns;
         }
-        scroll(col).into()
+        scroll_beside(col).into()
     });
     grid.into()
 }
 
 fn item_card<'a>(name: String, badge_text: String, tone: PillTone, control: Element<'a, Message>) -> Element<'a, Message> {
-    card(column![row![body(name).font(weight(Weight::Medium)).width(Length::Fill), badge(badge_text, tone)].spacing(S2).align_y(Alignment::Center), control].spacing(CONTROL_GAP)).into()
+    card(column![row![body(name).font(weight(Weight::Medium)).width(Length::Fill), badge(badge_text, tone)].spacing(S2).align_y(Alignment::Center), container(control).height(CONTROL_HEIGHT).align_y(Alignment::Center)].spacing(CONTROL_GAP)).into()
 }
 
 fn slider_row<'a>(value: f64, min: f64, slider_max: f64, number_max: f64, step: f64, on_slide: impl Fn(f32) -> Message + 'a, on_number: impl Fn(f64) -> Message + 'a) -> Element<'a, Message> {
@@ -461,7 +461,7 @@ fn star_chart_card(state: &State) -> Element<'_, Message> {
     let mut options = vec![Choice { key: String::new(), text: t("common.load_saved_star_chart") }];
     options.extend(state.templates.iter().map(|(name, _)| Choice { key: name.clone(), text: name.clone() }));
     let current = options.iter().find(|c| c.key == state.template).cloned();
-    let picker = container(select(options, current, Message::Template)).width(Length::Fill);
+    let picker = container(select_width(options, current, Length::Fill, Message::Template)).width(Length::Fill);
     let code = field(&t("calculators.paste_star_chart_build_code"), &state.code, Some(Message::Code)).width(Length::Fill);
     let mut col = column![picker, code].spacing(S2);
     if !state.code.is_empty() {

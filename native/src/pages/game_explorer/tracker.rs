@@ -64,7 +64,6 @@ pub fn view(state: &State) -> Element<'_, Message> {
         row![
             select_width(installs, install, Length::Shrink, Message::PickInstall),
             icon_button(Icon::FolderOpen, t("common.open_selected_game_folder"), (!state.install.is_empty() && !busy).then_some(Message::OpenInstall)),
-            label(state.install.clone()),
         ]
         .spacing(CONTROL_GAP)
         .align_y(Alignment::Center),
@@ -158,7 +157,7 @@ pub fn view(state: &State) -> Element<'_, Message> {
     });
 
     let panel = column![head, label(t("file_manager.track_game_updates_generate_patch_baseli_e69db7")), steps, divider(), form, status_box].spacing(S4);
-    scroll(card(panel).padding(S5)).into()
+    scroll_beside(card(panel).padding(S5)).into()
 }
 
 pub fn add_dialog<'a>(state: &'a State, form: &'a AddForm) -> Element<'a, Message> {

@@ -373,7 +373,7 @@ pub fn view<'a>(state: &'a State, _shared: &'a Shared) -> Element<'a, Message> {
         Tab::QbEditor => blueprint::view(&state.blueprint),
         Tab::Software => software::view(),
     };
-    let main: Element<'a, Message> = if state.tab == Tab::QbEditor { content } else { scroll(container(content).width(Length::Fill)).height(Length::Fill).into() };
+    let main: Element<'a, Message> = if state.tab == Tab::QbEditor { content } else { scroll_beside(container(content).width(Length::Fill)).height(Length::Fill).into() };
     let page: Element<'a, Message> = container(column![bar, main].spacing(SURFACE_GAP)).padding(VIEW_PADDING).width(Length::Fill).height(Length::Fill).into();
 
     if let Some((title_text, body_text, yes, no)) = build::dialog(&state.build).filter(|_| state.tab == Tab::Build) {

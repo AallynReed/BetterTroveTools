@@ -540,7 +540,7 @@ fn history_panel(state: &State) -> El<'_, Msg> {
         .align_y(Alignment::Center);
         col = col.push(well(column![restore, actions].spacing(S1)).padding(S2));
     }
-    card(scroll(container(col).padding(iced::Padding { right: 10.0, ..Default::default() }))).height(Length::Fill).into()
+    scroll_card(col, None, None)
 }
 
 fn form_panel(state: &State) -> El<'_, Msg> {
@@ -555,10 +555,10 @@ fn form_panel(state: &State) -> El<'_, Msg> {
                 labelled(label(t("common.type")).into(), choose(types, &state.s_type.to_string(), Msg::SType)),
                 labelled(label(t("common.rarity")).into(), choose(tiers, &state.s_tier.to_string(), Msg::STier)),
                 labelled(label(t("common.power_rank")).into(), field("", &state.s_pr, Some(Msg::SPr)).on_submit(Msg::Submit)),
+                labelled(label(t("common.level")).into(), field("", &state.s_level, Some(Msg::SLevel)).on_submit(Msg::Submit)),
             ]
             .spacing(CONTROL_GAP),
         );
-        col = col.push(row![labelled(label(t("common.level")).into(), field("", &state.s_level, Some(Msg::SLevel)).on_submit(Msg::Submit)), Space::new().width(Length::FillPortion(2))].spacing(CONTROL_GAP));
     } else {
         col = col.push(
             row![
@@ -780,7 +780,7 @@ pub fn view(state: &State) -> El<'_, Msg> {
     for r in results {
         main = main.push(r);
     }
-    row![container(history_panel(state)).width(Length::Fixed(280.0)).height(Length::Fill), scroll(container(main).padding(iced::Padding { right: 10.0, ..Default::default() })).height(Length::Fill)].spacing(SURFACE_GAP).height(Length::Fill).into()
+    row![container(history_panel(state)).width(Length::Fixed(280.0)).height(Length::Fill), scroll_beside(main).height(Length::Fill)].spacing(SURFACE_GAP).height(Length::Fill).into()
 }
 
 #[cfg(test)]

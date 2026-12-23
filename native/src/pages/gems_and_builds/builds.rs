@@ -818,7 +818,7 @@ fn results_panel(state: &State) -> El<'_, Msg> {
     chips = chips.push(chip(Some(Icon::Gem), t(&state.cfg.build_type)));
     let busy = if state.calculating { row![icon(Icon::RotateLeft, 14.0, WARNING), label(t("gems.gem_builds.calculating")).color(WARNING)] } else { row![icon(Icon::CircleCheck, 14.0, SUCCESS), label(t("common.ready")).color(SUCCESS)] };
     let precision = tip(checkbox(t("gems.gem_builds.high_precision_decimals"), state.cfg.high_precision, |v| Msg::Flag(Flag::HighPrecision, v)), t("gems.gem_builds.shows_up_to_8_decimals_on_every_number_i_75304e"));
-    col = col.push(row![chips.wrap(), Space::new().width(Length::Fill), precision, busy.spacing(S1).align_y(Alignment::Center)].spacing(S3).align_y(Alignment::Center));
+    col = col.push(chips.push(precision).push(busy.spacing(S1).align_y(Alignment::Center)).align_y(Alignment::Center).wrap());
 
     let legend = match state.builds.first() {
         Some(b) => {
@@ -969,8 +969,8 @@ fn health_panel(state: &State) -> El<'_, Msg> {
 
 pub fn view(state: &State) -> El<'_, Msg> {
     row![
-        container(scroll(container(config_panel(state)).padding(iced::Padding { right: 10.0, ..Default::default() }))).width(Length::Fixed(360.0)).height(Length::Fill),
-        container(scroll(container(results_panel(state)).padding(iced::Padding { right: 10.0, ..Default::default() }))).width(Length::Fill).height(Length::Fill),
+        container(scroll_beside(config_panel(state))).width(Length::Fixed(360.0)).height(Length::Fill),
+        container(scroll_beside(results_panel(state))).width(Length::Fill).height(Length::Fill),
     ]
     .spacing(SURFACE_GAP)
     .height(Length::Fill)

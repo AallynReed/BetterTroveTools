@@ -87,10 +87,23 @@ pub fn section<'a, M: 'a>(heading_text: String, help: Option<String>, rows: Vec<
 
 /// One setting: its name and a one-line description on the left, the control on the right.
 pub fn setting<'a, M: 'a>(name: String, description: String, control: impl Into<El<'a, M>>) -> El<'a, M> {
-    row![column![body(name).font(super::theme::weight(Weight::Medium)), label(description)].spacing(S1).width(Length::Fill), control.into()]
+    let mut text = column![body(name).font(super::theme::weight(Weight::Medium))].spacing(S1).width(Length::Fill);
+    if !description.is_empty() {
+        text = text.push(label(description));
+    }
+    row![text, control.into()]
         .spacing(S4)
         .align_y(Alignment::Center)
         .into()
+}
+
+/// One line of text on a card that fades out at the right edge when it does not fit.
+pub fn faded<'a, M: 'a>(content: impl Into<El<'a, M>>) -> El<'a, M> {
+    let fade = container(Space::new()).width(20).height(Length::Fill).style(|_| {
+        let shade = iced::gradient::Linear::new(iced::Degrees(90.0)).add_stop(0.0, alpha(PANEL, 0.0)).add_stop(1.0, PANEL);
+        container::Style { background: Some(Background::Gradient(iced::Gradient::Linear(shade))), ..Default::default() }
+    });
+    iced::widget::stack![container(content).width(Length::Fill).clip(true), container(fade).align_right(Length::Fill)].width(Length::Fill).into()
 }
 
 pub fn divider<'a, M: 'a>() -> El<'a, M> {
@@ -114,6 +127,11 @@ pub fn note<'a, M: 'a>(s: String, problem: bool) -> El<'a, M> {
     } else {
         label(s).into()
     }
+}
+
+/// A scrolling area that makes room for its scrollbar only while there is something to scroll.
+pub fn scroll_beside<'a, M: 'a>(content: impl Into<El<'a, M>>) -> scrollable::Scrollable<'a, M> {
+    scroll(content).direction(scrollable::Direction::Vertical(scrollable::Scrollbar::new().width(6).scroller_width(6).margin(2).spacing(0)))
 }
 
 pub fn scroll<'a, M: 'a>(content: impl Into<El<'a, M>>) -> scrollable::Scrollable<'a, M> {
@@ -416,7 +434,7 @@ pub fn segmented<'a, T: Copy + PartialEq + 'a, M: Clone + 'a, E: Into<TabEntry<T
             None => b.into(),
         });
     }
-    r.into()
+    r.wrap().into()
 }
 
 /// Page-level tabs, keyed by an enum. The one tab vocabulary (see DESIGN.md).

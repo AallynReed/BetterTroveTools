@@ -235,7 +235,7 @@ pub fn view<'a>(page: &'a Page) -> Element<'a, Message> {
 fn card<'a>(item: &'a WorkshopItem) -> Element<'a, Message> {
     let id = || item.id.clone();
     let author = if item.creator_name.is_empty() { item.creator.clone() } else { item.creator_name.clone() };
-    let title = container(tip(link(item.title.clone(), FS_BODY, true, Some(m(Msg::Open(id())))), t("steam_workshop.open_on_steam"))).width(Length::Fill).clip(true);
+    let title = faded(tip(link(item.title.clone(), FS_BODY, true, Some(m(Msg::Open(id())))), t("steam_workshop.open_on_steam")));
     let by = container(tip(link(author.clone(), FS_LABEL, false, Some(m(Msg::Author(item.creator.clone())))), tf("steam_workshop.view_author", &[("author", &author)]))).clip(true);
     let src = if item.preview_url.is_empty() { Src::Bundled("assets/images/no_preview.png".into()) } else { Src::Remote(item.preview_url.clone()) };
     let picture = iced::widget::button(container(images::image_fit(&src, 214.0, 140.0, ContentFit::Contain)).center_x(Length::Fill))

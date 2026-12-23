@@ -554,7 +554,7 @@ fn chart_panel(state: &State) -> El<'_, Msg> {
         icon_button(Icon::Expand, t("gems.star_chart.reset_view"), Some(Msg::Zoom(ZoomKind::Reset))),
     ]
     .spacing(S1);
-    let toolbar = row![row![icon(Icon::Star, 16.0, MUTED), heading(t("gems.star_chart.interactive_star_chart"))].spacing(S2).align_y(Alignment::Center), Space::new().width(Length::Fill), hints, zoom].spacing(S3).align_y(Alignment::Center);
+    let toolbar = row![row![icon(Icon::Star, 16.0, MUTED), heading(t("gems.star_chart.interactive_star_chart"))].spacing(S2).align_y(Alignment::Center), Space::new().width(Length::Fill), zoom].spacing(S3).align_y(Alignment::Center);
     let surface: El<'_, Msg> = match (&state.chart, &state.error) {
         (Some(chart), _) => pan_zoom_with(
             ChartScene {
@@ -600,7 +600,7 @@ fn chart_panel(state: &State) -> El<'_, Msg> {
     };
     let surface = iced::widget::stack![surface, layer];
     let well_ = container(surface).width(Length::Fill).height(Length::Fill).style(|_| container::Style { background: Some(Background::Color(PAGE)), border: border(HAIRLINE, RADIUS_CONTROL), ..Default::default() });
-    card(column![toolbar, well_].spacing(S3)).height(Length::Fill).into()
+    card(column![toolbar, hints, well_].spacing(S3)).height(Length::Fill).into()
 }
 
 const TOOLTIP_WIDTH: f32 = 280.0;
@@ -692,7 +692,7 @@ fn summary_panel(state: &State) -> El<'_, Msg> {
             col = col.push(section(state, Section::Obtainables, t("gems.star_chart.obtainables"), s.obtainables.iter().map(|(n, k)| body(format!("{}{}", if *k > 1 { format!("{k}x ") } else { String::new() }, t(n))).into()).collect()));
         }
     }
-    card(scroll(container(col).padding(iced::Padding { right: 10.0, ..Default::default() }))).height(Length::Fill).into()
+    scroll_card(col, None, None)
 }
 
 fn modal_card<'a>(state: &'a State, modal: &'a Modal) -> El<'a, Msg> {
