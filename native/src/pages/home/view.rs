@@ -440,10 +440,10 @@ fn section<'a>(state: &'a State, shared: &'a Shared, s: Section, index: usize, c
 fn streams_tabs<'a>(state: &'a State, shared: &'a Shared) -> El<'a> {
     let mut tabs = Vec::new();
     if shared.language == "zh_CN" {
-        tabs.push((Platform::Bilibili, None, "BiliBili".to_string()));
+        tabs.push((Platform::Bilibili, Some(Icon::BiliBili), "BiliBili".to_string()));
     }
-    tabs.push((Platform::YouTube, None, "YouTube".to_string()));
-    tabs.push((Platform::Twitch, None, "Twitch".to_string()));
+    tabs.push((Platform::YouTube, Some(Icon::YouTube), "YouTube".to_string()));
+    tabs.push((Platform::Twitch, Some(Icon::Twitch), "Twitch".to_string()));
     segmented(tabs, state.tab, Message::Tab)
 }
 
