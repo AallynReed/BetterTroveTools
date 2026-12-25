@@ -1,14 +1,25 @@
 # Privacy Policy
 
-Better Trove Tools ("BTT") is a free, fan-made companion app for the game Trove, made by Aallyn Reed. This policy covers the BTT Android app.
+Better Trove Tools ("BTT") is a free, fan-made companion app for the game Trove, made by Aallyn Reed. This policy covers the BTT Android app and game analytics in the BTT Windows app.
 
-Last updated: 18 October 2026
+Last updated: 25 December 2026
 
-## What stays on your device
+## What stays on your phone
 
 Your settings, favourites and rotation reminders are stored only on your phone. Reminders are scheduled locally by Android; no push notification service is involved. Uninstalling the app removes all of it.
 
-BTT has no accounts, ads, analytics or tracking.
+The Android app has no accounts, ads, analytics or tracking.
+
+## Game analytics on Windows
+
+Trove has no public API, so the Windows app can collect game data from your own Trove connections, for leaderboards, player profiles and collections tracking features being worked on. The installer includes the service that does this, but nothing is recorded unless you opt in on the notice the app shows.
+
+- **What is recorded:** all network traffic between Trove and the servers it connects to, in both directions. This includes logins, chat, purchases, your account ID, your characters, and what the game sends you about other players.
+- **What is not:** the traffic of any other program.
+- **When it is sent:** 48 hours after it is recorded, to `api.aallyn.net`. Your PC deletes its copy once the server has saved it.
+- **What happens to it:** the server keeps it as it was recorded.
+- **How to stop:** turn on "Opt out of game analytics" in Settings. This also deletes everything that has not been sent yet.
+- **How to have sent data deleted:** write to the address below with your character's name.
 
 ## What the app downloads
 

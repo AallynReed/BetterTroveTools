@@ -9,6 +9,7 @@ use std::time::Duration;
 use iced::widget::{column, container, mouse_area, opaque, row, stack, Column, Space};
 use iced::{keyboard, window, Alignment, Background, Element, Length, Size, Subscription, Task, Theme};
 
+use crate::analytics;
 use crate::core::{self, Loaded, Metadata, Settings};
 use crate::host::{self, Event, TrayAction};
 use crate::i18n::{self, t, tf, tn};
@@ -23,6 +24,8 @@ const DOCS_URL: &str = "https://trove.aallyn.net/documentation";
 const PALETTE_HINT: &str = "hint_command_palette_v1";
 const REQUESTS_HINT: &str = "hint_request_log_v1";
 const QUICK_OPEN_CARD: &str = "hint_command_palette_card_v1";
+/// The version whose first open asked about game analytics.
+const ANALYTICS_ASKED: &str = "game_analytics_asked";
 const KEPT_REQUESTS: usize = 50;
 const TOAST_SECONDS: u64 = 4;
 const BUTTON_SECONDS: u64 = 7;
@@ -51,6 +54,8 @@ pub struct App {
     menu: Option<(iced::Point, Vec<MenuItem>)>,
     confirm: Option<Confirm>,
     request_log: bool,
+    analytics_checked: bool,
+    analytics_notice: bool,
     palette: Option<Palette>,
     clock: (String, String),
     update: update::State,
@@ -62,6 +67,8 @@ pub struct App {
 pub enum Message {
     Wake,
     Update(update::Message),
+    Analytics(analytics::Message),
+    AnalyticsSettings,
     Page(pages::Message),
     Nav(Page),
     ToggleRail,
@@ -142,6 +149,8 @@ impl App {
             menu: None,
             confirm: None,
             request_log: false,
+            analytics_checked: false,
+            analytics_notice: false,
             palette: None,
             clock: server_time(),
             update: update::State::default(),
@@ -300,6 +309,7 @@ impl App {
                     }
                     self.navigate(p)
                 }
+                Action::Analytics(m) => self.run_analytics(m),
                 Action::Restart => match crate::gpu::restart() {
                     Ok(()) => self.quit(),
                     Err(e) => self.toast(e.to_string(), Tone::Problem, None),
@@ -403,6 +413,9 @@ impl App {
     /// One first-run tip per launch, as main.js `maybeShowDiscoverabilityHints`: Quick Open first,
     /// then the request log. Each is marked seen as it shows.
     fn discoverability_hint(&mut self) -> Task<Message> {
+        if self.analytics_notice {
+            return Task::none();
+        }
         let seen = |key: &str| self.shared.settings.pref(key).and_then(serde_json::Value::as_str) == Some("dismissed");
         let (key, text, caption, message) = if !seen(PALETTE_HINT) {
             (PALETTE_HINT, t("app.quick_open_is_available_from_the_sidebar_1dc9fd"), t("common.open"), Message::PaletteToggle)
@@ -414,6 +427,54 @@ impl App {
         let mut s = self.shared.settings.clone();
         s.set_pref(key, serde_json::json!("dismissed"));
         Task::batch([self.save(s), self.toast(text, Tone::Info, Some((caption, None, message)))])
+    }
+
+    /// Asks anyone who has not chosen yet, on the first open of each version.
+    fn ask_analytics(&mut self) -> Task<Message> {
+        let Some(version) = self.shared.metadata.as_ref().map(|m| m.version.clone()) else { return Task::none() };
+        let asked = self.shared.settings.pref(ANALYTICS_ASKED).and_then(serde_json::Value::as_str) == Some(version.as_str());
+        if asked || !self.analytics_checked || self.shared.analytics.allowed.is_some() {
+            return Task::none();
+        }
+        self.analytics_notice = true;
+        let mut s = self.shared.settings.clone();
+        s.set_pref(ANALYTICS_ASKED, serde_json::json!(version));
+        self.save(s)
+    }
+
+    fn run_analytics(&mut self, message: analytics::Message) -> Task<Message> {
+        let state = &mut self.shared.analytics;
+        match message {
+            analytics::Message::Checked(Ok(found)) => {
+                *state = found;
+                self.analytics_checked = true;
+                return self.ask_analytics();
+            }
+            analytics::Message::Checked(Err(e)) => self.status = Some(e),
+            analytics::Message::Notice(open) => self.analytics_notice = open,
+            analytics::Message::Allow(on) => {
+                self.analytics_notice = false;
+                state.busy = true;
+                return analytics::allow(on).map(Message::Analytics);
+            }
+            analytics::Message::Install => {
+                state.busy = true;
+                return analytics::install().map(Message::Analytics);
+            }
+            analytics::Message::Done(Ok(found)) => *state = found,
+            analytics::Message::Done(Err(problem)) => {
+                let text = match problem {
+                    analytics::Problem::Declined => t("native.analytics.declined"),
+                    analytics::Problem::Failed(e) => tf("native.analytics.failed", &[("error", &e)]),
+                };
+                let recheck = analytics::check().map(|m| match m {
+                    analytics::Message::Checked(Ok(found)) => Message::Analytics(analytics::Message::Done(Ok(found))),
+                    other => Message::Analytics(other),
+                });
+                return Task::batch([self.toast(text, Tone::Problem, None), recheck]);
+            }
+        }
+        Task::none()
     }
 
     fn update_page(&mut self, message: pages::Message) -> Task<Message> {
@@ -509,6 +570,9 @@ impl App {
                 if !std::mem::replace(&mut self.startup_link_asked, true) {
                     tasks.push(startup_link().map(Message::StartupLink));
                     tasks.push(core::after(Duration::from_millis(900)).map(|_| Message::Hints));
+                    if analytics::SUPPORTED {
+                        tasks.push(analytics::check().map(Message::Analytics));
+                    }
                 }
                 if self.shared.renderer.is_none() {
                     tasks.push(iced::system::information().map(Message::Info));
@@ -609,7 +673,7 @@ impl App {
             Message::Metadata(result) => match result {
                 Ok(m) => {
                     self.shared.metadata = Some(m);
-                    self.start_updates()
+                    Task::batch([self.start_updates(), self.ask_analytics()])
                 }
                 Err(e) => {
                     self.status = Some(e);
@@ -617,6 +681,11 @@ impl App {
                 }
             },
             Message::Update(m) => self.run_update(m),
+            Message::Analytics(m) => self.run_analytics(m),
+            Message::AnalyticsSettings => {
+                self.pages.open_tab(Page::Settings, "general");
+                self.navigate(Page::Settings)
+            }
             Message::EventsApplied(result) => {
                 if let Err(e) = result {
                     self.status = Some(e);
@@ -660,7 +729,7 @@ impl App {
                         _ => Task::none(),
                     };
                 }
-                if self.confirm.is_some() || self.menu.is_some() || self.request_log || self.times.is_some() || self.update.ask.is_some() || self.update.phase.is_some() {
+                if self.confirm.is_some() || self.menu.is_some() || self.request_log || self.analytics_notice || self.times.is_some() || self.update.ask.is_some() || self.update.phase.is_some() {
                     return Task::none();
                 }
                 self.key_to_page(key, modifiers)
@@ -782,6 +851,10 @@ impl App {
         if let Some(c) = &self.confirm {
             let extra = c.extra.as_ref().map(|(caption, _)| (caption.clone(), Message::ConfirmExtra));
             base = ask_dialog(base, c.title.clone(), c.body.clone(), &c.items, c.confirm.clone(), c.danger, extra, Message::ConfirmYes, Message::ConfirmNo);
+        }
+        if self.analytics_notice {
+            // A backdrop click keeps it open: the only ways out are Opt in and No thanks.
+            base = modal(base, analytics::notice(self.shared.analytics).map(Message::Analytics), Message::Analytics(analytics::Message::Notice(true)));
         }
         if let Some(p) = &self.palette {
             let hide_beta = self.shared.settings.flag("hide_beta_features", false);
@@ -923,6 +996,9 @@ impl App {
                 footer = footer.push(quick_open_card());
             }
         }
+        if self.shared.analytics.on() {
+            footer = footer.push(analytics_line(narrow));
+        }
         if let Some(offer) = &self.update.offer {
             footer = footer.push(update_button(offer.version(), narrow, self.update.phase.is_none()));
         }
@@ -946,6 +1022,19 @@ fn quick_open_card<'a>() -> Element<'a, Message> {
         iced::widget::button::Style { background: Some(Background::Color(PANEL)), text_color: INK, border: border(if hot { accent(theme) } else { HAIRLINE }, RADIUS_SURFACE), ..Default::default() }
     })
     .into()
+}
+
+/// Stays in the rail for as long as Trove data is being recorded; opens the setting that stops it.
+fn analytics_line<'a>(narrow: bool) -> Element<'a, Message> {
+    let mut content = row![icon(Icon::Info, 16.0, MUTED)].spacing(S2).align_y(Alignment::Center);
+    if !narrow {
+        content = content.push(label(t("native.analytics.on")).width(Length::Fill));
+    }
+    let line = iced::widget::button(container(content).center_x(Length::Fill)).width(Length::Fill).padding([S1, S3]).on_press(Message::AnalyticsSettings).style(|theme, status| {
+        let hot = matches!(status, iced::widget::button::Status::Hovered | iced::widget::button::Status::Pressed);
+        iced::widget::button::Style { background: None, text_color: MUTED, border: border(if hot { accent(theme) } else { iced::Color::TRANSPARENT }, RADIUS_CONTROL), ..Default::default() }
+    });
+    tip(line, t("native.analytics.what"))
 }
 
 /// The rail's call to update, in warning ink as the web's pulsing button, without the pulse.

@@ -31,6 +31,7 @@ url = "2"
 base64 = "0.23"
 
 [target.'cfg(windows)'.dependencies]
+btt-capture = { path = "../capture" }
 windows-sys = { version = "0.101", features = [
     "Win32_Foundation",
     "Win32_Security",

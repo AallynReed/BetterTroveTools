@@ -1,5 +1,5 @@
 [workspace]
-members = ["core", "native", "android-native/bridge"]
+members = ["core", "native", "capture", "android-native/bridge"]
 resolver = "2"
 
 [workspace.package]

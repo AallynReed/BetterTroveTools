@@ -44,7 +44,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
 
       - name: Build the app
-        run: cargo build --release -p btt-native
+        run: cargo build --release -p btt-native -p btt-capture
 
       - name: Fetch WiX
         shell: pwsh

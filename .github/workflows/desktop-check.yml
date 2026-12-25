@@ -34,8 +34,11 @@ jobs:
       - name: Test the native app
         run: cargo test -p btt-native
 
+      - name: Test the capture service
+        run: cargo test -p btt-capture
+
       - name: Build the native app
-        run: cargo build --release -p btt-native
+        run: cargo build --release -p btt-native -p btt-capture
 
       - name: Fetch WiX
         shell: pwsh

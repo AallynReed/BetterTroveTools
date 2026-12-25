@@ -9,6 +9,7 @@ mod events;
 mod repair;
 
 use super::{Action, Cx, Shared};
+use crate::analytics::{self, Service};
 use crate::core::{CustomDir, Settings, DEFAULT_ACCENT};
 use api::{Folders, Install, StartError};
 use crate::host::Event;
@@ -56,6 +57,7 @@ const STATE_KEY: &str = "state_settings";
 pub enum Message {
     Tab(Tab),
     Flag(&'static str, bool),
+    Analytics(analytics::Message),
     Language(Choice),
     Font(Choice),
     Scale(Choice),
@@ -156,6 +158,7 @@ pub fn update(state: &mut State, message: Message, cx: &mut Cx) -> Task<Message>
             return opened(state, cx);
         }
         Message::Flag(key, on) => cx.edit_settings(|s| s.set(key, json!(on))),
+        Message::Analytics(m) => cx.act(Action::Analytics(m)),
         Message::Language(c) => cx.edit_settings(|s| s.set("locale", json!(c.key))),
         Message::Font(c) => cx.edit_settings(|s| s.set("app_font", json!(c.key))),
         Message::Scale(c) => {
@@ -468,7 +471,7 @@ pub fn view<'a>(state: &'a State, shared: &'a Shared) -> Element<'a, Message> {
         Message::Tab,
     );
     let body: Element<'a, Message> = match state.tab {
-        Tab::General => general(state, &shared.settings),
+        Tab::General => general(state, shared),
         Tab::Directories => directories(state, &shared.settings),
         Tab::Notifications => notifications(state, &shared.settings),
     };
@@ -480,7 +483,26 @@ fn flag<'a>(s: &Settings, key: &'static str, default: bool, name: &str, desc: &s
     setting(t(name), t(desc), toggle(s.flag(key, default), move |on| Message::Flag(key, on)))
 }
 
-fn general<'a>(state: &'a State, s: &Settings) -> Element<'a, Message> {
+/// The opt out, and what the capture service is doing.
+fn game_analytics<'a>(a: analytics::State) -> Element<'a, Message> {
+    let out = a.allowed != Some(true);
+    let opt_out = toggle(out, |on| Message::Analytics(if on { analytics::Message::Allow(false) } else { analytics::Message::Notice(true) }));
+    let (status, action) = match (a.allowed, a.service) {
+        (None | Some(false), _) => ("native.analytics.off", None),
+        (_, Service::Running) => ("native.analytics.recording", None),
+        (_, Service::Outdated) => ("native.analytics.outdated", Some("native.analytics.update")),
+        (_, Service::Stopped) => ("native.analytics.stopped", Some("native.analytics.start")),
+        (_, Service::Missing) => ("native.analytics.missing", Some("native.analytics.install")),
+    };
+    let mut line = row![note(t(status), false)].spacing(S3).align_y(Alignment::Center);
+    if let Some(id) = action {
+        line = line.push(Space::new().width(Length::Fill)).push(button(Kind::Secondary, Some(Icon::Shield), t(id), (!a.busy).then_some(Message::Analytics(analytics::Message::Install))));
+    }
+    section(t("native.analytics.title"), Some(t("native.analytics.ask")), vec![setting(t("native.analytics.opt_out"), t("native.analytics.opt_out_desc"), opt_out), line.into()])
+}
+
+fn general<'a>(state: &'a State, shared: &Shared) -> Element<'a, Message> {
+    let s = &shared.settings;
     let accent_text = state.accent_draft.clone().unwrap_or_else(|| s.accent());
     let valid = parse_hex(&accent_text).is_some();
     let swatch_color = parse_hex(&accent_text).or_else(|| parse_hex(&s.accent())).unwrap_or(INK);
@@ -564,7 +586,8 @@ fn general<'a>(state: &'a State, s: &Settings) -> Element<'a, Message> {
             ),
         ],
     );
-    column![appearance, window, updates, home, mods, ux].spacing(SURFACE_GAP).into()
+    let analytics = analytics::SUPPORTED.then(|| game_analytics(shared.analytics));
+    column![appearance].push(analytics).extend([window, updates, home, mods, ux]).spacing(SURFACE_GAP).into()
 }
 
 fn directories<'a>(state: &'a State, s: &Settings) -> Element<'a, Message> {

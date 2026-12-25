@@ -140,6 +140,7 @@ pub struct Shared {
     pub metadata: Option<Metadata>,
     pub renderer: Option<Renderer>,
     pub requests: Vec<Request>,
+    pub analytics: crate::analytics::State,
     /// The language every view is drawn in; views rebuild when it changes.
     pub language: String,
     /// The page on screen; `None` while the window is closed to the tray.
@@ -264,6 +265,7 @@ pub enum Action {
     /// Store these settings; the shell applies language, accent, scale and font at once.
     SaveSettings(Settings),
     Navigate(Page, Option<String>),
+    Analytics(crate::analytics::Message),
     /// Relaunch to apply the renderer setting.
     Restart,
     Copy(String),

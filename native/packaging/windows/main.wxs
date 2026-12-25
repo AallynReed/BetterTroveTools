@@ -21,6 +21,17 @@
             <RegistrySearch Id="PrevInstallDirWithName" Root="HKCU" Key="Software\aallyn\Better Trove Tools" Name="InstallDir" Type="raw" Win64="yes" />
         </Property>
 
+        <!-- Installed with the app, but idle until a user opts in. It copies itself to its own folder in Program Files,
+             and runs from the Binary table because INSTALLDIR can be a folder anyone may write to. -->
+        <Binary Id="CaptureService" SourceFile="$(var.Stage)\BetterTroveToolsCapture.exe" />
+        <CustomAction Id="InstallCaptureService" BinaryKey="CaptureService" ExeCommand="install" Execute="deferred" Impersonate="no" Return="ignore" />
+        <Property Id="CAPTURESERVICE" Secure="yes">
+            <DirectorySearch Id="CaptureServiceDir" Path="[ProgramFiles64Folder]Better Trove Tools Capture" Depth="0">
+                <FileSearch Id="CaptureServiceExe" Name="BetterTroveToolsCapture.exe" />
+            </DirectorySearch>
+        </Property>
+        <CustomAction Id="RemoveCaptureService" Directory="ProgramFiles64Folder" ExeCommand="&quot;[ProgramFiles64Folder]Better Trove Tools Capture\BetterTroveToolsCapture.exe&quot; uninstall" Execute="deferred" Impersonate="no" Return="ignore" />
+
         <CustomAction Id="SetARPINSTALLLOCATION" Property="ARPINSTALLLOCATION" Value="[INSTALLDIR]" />
         <CustomAction Id="SetARPNOMODIFY" Property="ARPNOMODIFY" Value="1" />
         <CustomAction Id="LaunchApplication" FileKey="Path" ExeCommand="[LAUNCHAPPARGS]" Return="asyncNoWait" Impersonate="yes" />
@@ -29,6 +40,8 @@
             <Custom Action="SetARPINSTALLLOCATION" After="CostFinalize" />
             <Custom Action="SetARPNOMODIFY" After="InstallValidate" />
             <Custom Action="LaunchApplication" After="InstallFinalize">AUTOLAUNCHAPP AND NOT Installed</Custom>
+            <Custom Action="InstallCaptureService" Before="InstallFinalize">NOT REMOVE="ALL"</Custom>
+            <Custom Action="RemoveCaptureService" Before="RemoveFiles">CAPTURESERVICE AND REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE</Custom>
             <RemoveShortcuts>Installed AND NOT UPGRADINGPRODUCTCODE</RemoveShortcuts>
         </InstallExecuteSequence>
         <InstallUISequence>

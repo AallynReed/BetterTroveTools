@@ -210,9 +210,10 @@ cargo run -p btt-native               # run the app
 cargo test -p btt-core                # backend tests
 cargo test -p btt-native              # app tests
 cargo build --release -p btt-native   # release binary: target/release/BetterTroveTools
+cargo build --release -p btt-capture  # Windows only: the game analytics service
 ```
 
-The backend lives in `core/` (`btt-core`, one module per area of the app) and the desktop app in `native/` (`btt-native`, one folder per page under `native/src/pages`). The installers are built by the scripts in `native/packaging`. The Android app is in `android-native/` (Kotlin and Jetpack Compose) and uses the same `core/`. `web/` holds the hosted web app, plus the data, translations and images the desktop and Android apps ship with.
+The backend lives in `core/` (`btt-core`, one module per area of the app) and the desktop app in `native/` (`btt-native`, one folder per page under `native/src/pages`). The game analytics service for Windows is in `capture/`. The installers are built by the scripts in `native/packaging`. The Android app is in `android-native/` (Kotlin and Jetpack Compose) and uses the same `core/`. `web/` holds the hosted web app, plus the data, translations and images the desktop and Android apps ship with.
 
 ### Install on Linux
 
@@ -306,8 +307,9 @@ Better Trove Tools makes these connections on its own, without you asking:
 - `api.aallyn.net`: when a Trove install is found, at launch and then hourly, sends SHA-256 hashes of your installed mod files to identify them and spot removed mods. If Steam Workshop mods are installed, it also fetches the mod blocklist.
 - `api.steampowered.com`: during that same check, if the blocklist names Workshop authors, sends the IDs of your installed Steam Workshop mods to look up their creators.
 - `api.aallyn.net`: if you have signed in, checks your session at launch with your sign-in token, and the Home page fetches which giveaways you entered.
+- `api.aallyn.net`: on Windows, if you opted in to game analytics, a background service sends everything Trove sent and received, including logins and chat, 48 hours after recording it. "Opt out of game analytics" in Settings stops it. The installer includes this service, which does nothing unless you opt in.
 - `api.github.com`: the Home page fetches the notes for the three latest releases.
 - Image hosts linked from the Home feeds (such as YouTube, Twitch, BiliBili and Trovesaurus): thumbnails and images load from them.
 - `fonts.googleapis.com` and `fonts.gstatic.com`: a connection is opened at startup; font files are downloaded only if you pick a Google font.
 
-These servers see your IP address and the app's user agent. The app sends no analytics or usage tracking. Everything else, such as browsing and installing mods, signing in, repairing the game or opening links, happens only when you do it.
+These servers see your IP address and the app's user agent. Apart from game analytics, the app sends no analytics or usage tracking. Everything else, such as browsing and installing mods, signing in, repairing the game or opening links, happens only when you do it.
