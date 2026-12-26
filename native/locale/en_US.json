@@ -559,7 +559,6 @@
     "native.analytics.ask": "If you opt in, the app will gather data to feed leaderboards, player profiles, collections data and build features to enable other developers.",
     "native.analytics.what": "While Trove runs, a Windows service records everything Trove sends and receives, including logins and chat, and sends it to the Better Trove Tools server after 48 hours.",
     "native.analytics.permission": "Windows asks for permission to install the service.",
-    "native.analytics.stop": "\"Opt out of game analytics\" in Settings stops it at any time.",
     "native.analytics.opt_in": "Okay",
     "native.analytics.decline": "No",
     "native.analytics.on": "Game analytics on",

@@ -1,7 +1,7 @@
 //! Game analytics: this Windows user's choice and the capture service that follows it
 //! (`capture/`). Nothing is recorded for a user until they opt in on the notice.
 
-use iced::widget::{button as ibutton, column, container, row, text, Column, Space};
+use iced::widget::{button as ibutton, column, container, row, text, Space};
 use iced::{Alignment, Background, Length, Task};
 
 use crate::core;
@@ -87,10 +87,6 @@ fn run(work: impl FnOnce() -> Result<(), Problem> + Send + 'static) -> Task<Mess
 
 /// Asks to record: what is recorded, where it goes and how to stop it.
 pub fn notice<'a>(state: State) -> El<'a, Message> {
-    let permission = state.service.needs_install().then_some("native.analytics.permission");
-    let points = permission.into_iter().chain(["native.analytics.stop"]);
-    let points = Column::with_children(points.map(|id| muted(format!("\u{2022} {}", t(id))).into())).spacing(S2);
-
     // Small and off to the left, so it sits quietly away from the accent button.
     let decline = ibutton(text(t("native.analytics.decline")).size(FS_LABEL)).padding(0).on_press(Message::Allow(false)).style(|_, status| {
         let hot = matches!(status, iced::widget::button::Status::Hovered | iced::widget::button::Status::Pressed);
@@ -99,7 +95,11 @@ pub fn notice<'a>(state: State) -> El<'a, Message> {
     let footer = row![decline, Space::new().width(Length::Fill), button(Kind::Primary, None, t("native.analytics.opt_in"), Some(Message::Allow(true)))].align_y(Alignment::Center);
 
     let head = row![themed_icon(Icon::Info, 18.0, accent), heading(t("native.analytics.title"))].spacing(S2).align_y(Alignment::Center);
-    let content = column![body(t("native.analytics.ask")), points].spacing(S3);
+    let content = column![body(t("native.analytics.ask"))].spacing(S3);
+    let content = match state.service.needs_install().then_some("native.analytics.permission") {
+        Some(id) => content.push(muted(format!("\u{2022} {}", t(id)))),
+        None => content,
+    };
     container(column![head, content, footer].spacing(S4))
         .padding(S5)
         .max_width(560.0)
