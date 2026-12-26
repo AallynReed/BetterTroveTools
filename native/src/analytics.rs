@@ -68,10 +68,11 @@ pub fn check() -> Task<Message> {
 /// Stores the choice, and installs the service when recording needs it.
 pub fn allow(on: bool) -> Task<Message> {
     run(move || {
-        system::set_allowed(on)?;
+        // The installer creates the opt-in folder, so install before recording the first yes.
         if on && system::state().service.needs_install() {
             system::install()?;
         }
+        system::set_allowed(on)?;
         Ok(())
     })
 }

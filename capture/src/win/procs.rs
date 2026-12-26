@@ -102,6 +102,11 @@ fn check(ok: i32) -> io::Result<()> {
     if ok == 0 { Err(io::Error::last_os_error()) } else { Ok(()) }
 }
 
+/// The SID of the user running this process.
+pub(super) fn current_sid() -> io::Result<String> {
+    user(std::process::id())
+}
+
 /// The SID of the user running a program.
 fn user(pid: u32) -> io::Result<String> {
     unsafe {
@@ -132,7 +137,7 @@ mod tests {
     fn finds_the_user_running_a_program() {
         let sid = user(std::process::id()).unwrap();
         assert!(sid.starts_with("S-1-"), "{sid}");
-        assert!(allowed(&sid).is_some());
+        assert_eq!(current_sid().unwrap(), sid);
         assert_eq!(allowed("S-1-5-21-0"), None);
         trove_pids().unwrap();
     }

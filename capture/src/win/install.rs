@@ -19,7 +19,7 @@ use windows_sys::Win32::System::Services::{
 use winreg::enums::HKEY_LOCAL_MACHINE;
 use winreg::RegKey;
 
-use super::{data_dir, installed_exe, system32, wide, NAME, SERVICE};
+use super::{consent_dir, data_dir, installed_exe, system32, wide, NAME, SERVICE};
 
 const UNINSTALL_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\BetterTroveToolsCapture";
 
@@ -66,7 +66,30 @@ pub fn install() -> Result<()> {
     drop_privileges(&service)?;
     firewall(Some(&exe))?;
     register(&exe)?;
+    consent()?;
     service.start::<&str>(&[]).context("starting the service")?;
+    Ok(())
+}
+
+/// The machine-wide folder where each user writes their opt-in. Made here,
+/// elevated, with an ACL that lets any user add only their own file while the
+/// SYSTEM service reads them all. SYSTEM seeing a user's own registry hive is
+/// not reliable on every machine, so the opt-in travels through a file instead.
+fn consent() -> Result<()> {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    let dir = consent_dir()?;
+    std::fs::create_dir_all(&dir)?;
+    let out = Command::new(system32()?.join("icacls.exe"))
+        .arg(&dir)
+        .arg("/inheritance:r")
+        .args(["/grant:r", "*S-1-5-18:(OI)(CI)F"]) // SYSTEM
+        .args(["/grant:r", "*S-1-5-32-544:(OI)(CI)F"]) // Administrators
+        .args(["/grant:r", "*S-1-3-0:(OI)(CI)(IO)F"]) // each file's own creator
+        .args(["/grant:r", "*S-1-5-11:(CI)(RX,WD,AD)"]) // signed-in users may add files, not read others'
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()?;
+    anyhow::ensure!(out.status.success(), "setting opt-in folder permissions failed");
     Ok(())
 }
 
@@ -83,6 +106,10 @@ pub fn uninstall() -> Result<()> {
         _ => Ok(()),
     })
     .context("deleting the captures")?;
+    match std::fs::remove_dir_all(consent_dir()?) {
+        Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e).context("deleting the opt-in folder"),
+        _ => {}
+    }
     match RegKey::predef(HKEY_LOCAL_MACHINE).delete_subkey_all(UNINSTALL_KEY) {
         Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e.into()),
         _ => {}

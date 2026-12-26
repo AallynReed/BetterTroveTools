@@ -20,19 +20,13 @@ use windows_sys::Win32::System::Com::CoTaskMemFree;
 use windows_sys::Win32::System::SystemInformation::GetSystemDirectoryW;
 use windows_sys::Win32::System::Threading::{GetExitCodeProcess, WaitForSingleObject, INFINITE};
 use windows_sys::Win32::UI::Shell::{
-    FOLDERID_ProgramFiles, IsUserAnAdmin, SHGetKnownFolderPath, ShellExecuteExW, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW,
+    FOLDERID_ProgramData, FOLDERID_ProgramFiles, IsUserAnAdmin, SHGetKnownFolderPath, ShellExecuteExW, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::SW_HIDE;
-use winreg::enums::{HKEY_CURRENT_USER, HKEY_USERS};
-use winreg::RegKey;
 
 pub const EXE: &str = "BetterTroveToolsCapture.exe";
 const SERVICE: &str = "BetterTroveToolsCapture";
 const NAME: &str = "Better Trove Tools Capture";
-
-// Each Windows user's own choice, in their own hive, so nobody else can make it.
-const CHOICE_KEY: &str = r"Software\aallyn\Better Trove Tools";
-const CHOICE_VALUE: &str = "GameAnalytics";
 
 pub fn main() -> ExitCode {
     let done = match std::env::args().nth(1).as_deref() {
@@ -81,28 +75,42 @@ pub fn install_elevated(bundled: &Path) -> io::Result<()> {
     elevated(bundled, "install")
 }
 
-/// Records the current user's choice. Until this is `true` the service ignores
-/// their Trove, and `false` makes it delete what it still holds.
+/// Records the current user's choice, as a file named by their SID that the
+/// SYSTEM service can read. Until it says `true` the service ignores their
+/// Trove, and `false` makes it delete what it still holds. The service's
+/// installer creates the folder and lets each user write only their own file.
 pub fn set_allowed(allowed: bool) -> io::Result<()> {
-    let (key, _) = RegKey::predef(HKEY_CURRENT_USER).create_subkey(CHOICE_KEY)?;
-    key.set_value(CHOICE_VALUE, &u32::from(allowed))
+    let file = consent_dir()?.join(procs::current_sid()?);
+    match std::fs::write(&file, if allowed { "1" } else { "0" }) {
+        // No folder means nothing to opt out of yet; the installer makes it.
+        Err(e) if !allowed && e.kind() == io::ErrorKind::NotFound => Ok(()),
+        r => r,
+    }
 }
 
 /// The current user's choice, `None` when they have not made one.
 pub fn choice() -> Option<bool> {
-    let key = RegKey::predef(HKEY_CURRENT_USER).open_subkey(CHOICE_KEY).ok()?;
-    key.get_value::<u32, _>(CHOICE_VALUE).ok().map(|v| v == 1)
+    read_choice(&consent_dir().ok()?, &procs::current_sid().ok()?)
 }
 
-/// A user's choice, `None` while their registry isn't loaded.
+/// A user's choice, `None` when they have not made one.
 fn allowed(sid: &str) -> Option<bool> {
-    let hive = RegKey::predef(HKEY_USERS).open_subkey(sid).ok()?;
-    Some(hive.open_subkey(CHOICE_KEY).and_then(|k| k.get_value::<u32, _>(CHOICE_VALUE)).is_ok_and(|v| v == 1))
+    read_choice(&consent_dir().ok()?, sid)
 }
 
-/// Whether any signed-in user has opted in.
+/// One consent file: `Some(true)` opted in, `Some(false)` opted out, `None` absent.
+fn read_choice(dir: &Path, sid: &str) -> Option<bool> {
+    std::fs::read(dir.join(sid)).ok().map(|b| b.first() == Some(&b'1'))
+}
+
+/// Whether any user has opted in.
 fn anyone_allowed() -> bool {
-    RegKey::predef(HKEY_USERS).enum_keys().flatten().any(|sid| allowed(&sid) == Some(true))
+    consent_dir().is_ok_and(|dir| anyone_allowed_in(&dir))
+}
+
+fn anyone_allowed_in(dir: &Path) -> bool {
+    let Ok(entries) = std::fs::read_dir(dir) else { return false };
+    entries.flatten().any(|e| e.file_name().to_str().is_some_and(|sid| read_choice(dir, sid) == Some(true)))
 }
 
 fn wide(s: impl AsRef<OsStr>) -> Vec<u16> {
@@ -139,6 +147,12 @@ fn installed_exe() -> io::Result<PathBuf> {
 /// LocalSystem's own profile: only SYSTEM and administrators can open it.
 fn data_dir() -> io::Result<PathBuf> {
     Ok(system32()?.join(r"config\systemprofile\AppData\Local").join(NAME))
+}
+
+/// Where each user's opt-in file lives: machine-wide, so the SYSTEM service and
+/// any signed-in user read the same bytes, unlike a per-user registry hive.
+fn consent_dir() -> io::Result<PathBuf> {
+    Ok(known_folder(&FOLDERID_ProgramData)?.join(NAME).join("consent"))
 }
 
 fn log(line: &str) {
@@ -184,5 +198,25 @@ fn elevated(exe: &Path, args: &str) -> io::Result<()> {
         let mut code = 1;
         GetExitCodeProcess(process.0, &mut code);
         if code == 0 { Ok(()) } else { Err(io::Error::other(format!("{EXE} ended with {code}"))) }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_file_consent() {
+        let dir = tempfile::tempdir().unwrap();
+        let (a, b) = ("S-1-5-21-7", "S-1-5-21-8");
+        assert_eq!(read_choice(dir.path(), a), None);
+        assert!(!anyone_allowed_in(dir.path()));
+        std::fs::write(dir.path().join(a), "1").unwrap();
+        std::fs::write(dir.path().join(b), "0").unwrap();
+        assert_eq!(read_choice(dir.path(), a), Some(true));
+        assert_eq!(read_choice(dir.path(), b), Some(false));
+        assert!(anyone_allowed_in(dir.path()));
+        std::fs::write(dir.path().join(a), "0").unwrap();
+        assert!(!anyone_allowed_in(dir.path()));
     }
 }
