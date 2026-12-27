@@ -1,4 +1,4 @@
-// voxel_mesh.js's VERT and FRAG; light.rs is the CPU copy.
+// The game's lighting of blocks; light.rs is the CPU copy.
 
 struct Globals {
     proj: mat4x4<f32>,
@@ -27,6 +27,9 @@ const NORMALS = array<vec3<f32>, 6>(
     vec3<f32>(0.0, 0.0, -1.0),
 );
 
+// light.rs TILES
+const TILES = array<f32, 9>(17.0, 57.0, 92.0, 110.0, 131.0, 187.0, 192.0, 224.0, 0.0);
+
 struct In {
     @location(0) pos: vec3<f32>,
     @location(1) rgba: vec4<f32>,
@@ -34,7 +37,7 @@ struct In {
 };
 
 struct Out {
-    @builtin(position) clip: vec4<f32>,
+    @builtin(position) @invariant clip: vec4<f32>,
     @location(0) col: vec4<f32>,
     @location(1) nor: vec3<f32>,
     @location(2) eye: vec3<f32>,
@@ -46,7 +49,7 @@ fn vs(v: In) -> Out {
     var o: Out;
     let mv = part.model_view * vec4<f32>(v.pos, 1.0);
     o.clip = g.proj * mv;
-    o.col = v.rgba;
+    o.col = vec4<f32>(v.rgba.rgb * (1.0 - 0.075 * f32(v.info.w)), v.rgba.a);
     o.nor = (part.normal * vec4<f32>(NORMALS[v.info.x], 0.0)).xyz;
     o.eye = -mv.xyz;
     o.info = v.info;
@@ -74,9 +77,9 @@ fn fs(i: Out) -> @location(0) vec4<f32> {
         discard;
     }
     let l = g.sun.xyz;
-    let spec = brdf(f32(i.info.y), n, l, e) * g.light.y;
+    let spec = brdf(TILES[i.info.y] / 255.0 * 8.0, n, l, e) * g.light.y;
     let lighting = g.light.x * pow(max(dot(n, l) * 0.7 + 0.3, 0.0), 0.65) + spec + g.light.z;
-    let glow = f32(i.info.z & 1u);
+    let glow = f32(i.info.z);
     let lit = i.col.rgb * mix(lighting, vec3<f32>(1.2), glow);
     return vec4<f32>(lit, max(max(spec.r, spec.g), max(i.col.a, spec.b)));
 }

@@ -405,7 +405,6 @@
     },
     "native.blueprint.attach_inside": "取り付け位置は {x}, {y}, {z}。ビューのピンクの印で、ゲームがつかむ場所です。",
     "native.blueprint.attach_outside": "取り付け位置は {x}, {y}, {z} で、モデルの外側です。帽子やマスクではこれが正しく、空いた部分に頭が入ります。",
-    "native.blueprint.attach_old": "これは古いブループリント（v{version}）で、取り付け位置が保存されていないため、表示するものがありません。",
     "native.blueprint.lighting": "ライティング",
     "native.blueprint.intensity": "強さ",
     "native.blueprint.direction": "方向",

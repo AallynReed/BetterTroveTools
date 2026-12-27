@@ -441,7 +441,6 @@
     },
     "native.blueprint.attach_inside": "S'attache à {x}, {y}, {z} : le repère rose dans la vue, là où le jeu le tient.",
     "native.blueprint.attach_outside": "S'attache à {x}, {y}, {z}, hors du modèle, ce qui convient à un chapeau ou un masque : la tête va dans l'espace vide.",
-    "native.blueprint.attach_old": "C'est un ancien blueprint (v{version}), qui n'enregistre pas de point d'attache, il n'y en a donc aucun à afficher.",
     "native.blueprint.lighting": "Éclairage",
     "native.blueprint.intensity": "Intensité",
     "native.blueprint.direction": "Direction",

@@ -503,7 +503,6 @@ fn materials_view(state: &State) -> El<'_> {
             let p: Vec<(&str, &str)> = at.iter().map(|(k, v)| (*k, v.as_str())).collect();
             notes.push(tf(if outside { "native.blueprint.attach_outside" } else { "native.blueprint.attach_inside" }, &p));
         }
-        None if d.version != 5 && d.version > 0 => notes.push(tf("native.blueprint.attach_old", &[("version", &d.version.to_string())])),
         None => {}
     }
     for n in notes {

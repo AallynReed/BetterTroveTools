@@ -405,7 +405,6 @@
     },
     "native.blueprint.attach_inside": "부착 위치 {x}, {y}, {z}: 화면의 분홍색 표시이며 게임이 잡는 곳입니다.",
     "native.blueprint.attach_outside": "부착 위치 {x}, {y}, {z}, 모델 바깥입니다. 모자나 가면이라면 맞습니다. 빈 공간이 머리가 들어갈 자리입니다.",
-    "native.blueprint.attach_old": "부착점을 저장하지 않는 오래된 블루프린트(v{version})이므로 표시할 부착점이 없습니다.",
     "native.blueprint.lighting": "조명",
     "native.blueprint.intensity": "세기",
     "native.blueprint.direction": "방향",

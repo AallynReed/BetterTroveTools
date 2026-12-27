@@ -513,7 +513,6 @@
     },
     "native.blueprint.attach_inside": "Крепится в точке {x}, {y}, {z}: розовая метка на виде, за неё игра держит предмет.",
     "native.blueprint.attach_outside": "Крепится в точке {x}, {y}, {z}, вне модели. Для шляпы или маски это правильно: в пустом месте будет голова.",
-    "native.blueprint.attach_old": "Это старый чертёж (v{version}), в котором точка крепления не хранится, поэтому показать нечего.",
     "native.blueprint.lighting": "Освещение",
     "native.blueprint.intensity": "Яркость",
     "native.blueprint.direction": "Направление",

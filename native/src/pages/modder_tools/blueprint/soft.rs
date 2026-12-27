@@ -1,13 +1,13 @@
 //! The processor view: the same scene rasterized on a worker. Opaque faces go into a depth
-//! buffer and a face buffer first, then every covered pixel is shaded once with light.rs;
-//! glass is blended after, depth tested against the solids; then the lines.
+//! buffer and a face buffer first, then every covered pixel is shaded once with light.rs. The
+//! nearest glass goes over that the same way, then the ghosts and the lines.
 
 use super::camera::{perspective, point, Mat4, V3, NEAR};
-use super::light::{shade, srgb_byte};
-use super::mesh::{is_glass, Quad, FACES};
+use super::light::{shade, srgb_byte, TILES};
+use super::mesh::{Quad, FACES};
 use super::scene::{backdrop, part_matrices, Scene};
 
-/// The biggest picture this draws, in pixels: 28 bytes each, so at most 56 MB of buffers.
+/// The biggest picture this draws, in pixels: 32 bytes each, so at most 64 MB of buffers.
 pub const MAX_PIXELS: u32 = 2 << 20;
 
 pub struct Picture {
@@ -24,45 +24,49 @@ struct Raster {
     h: i32,
     depth: Vec<f32>,
     face: Vec<u32>,
+    /// How dark the corners make each pixel of its face.
+    dark: Vec<f32>,
     color: Vec<[f32; 4]>,
 }
 
-/// A clipped polygon in screen space: x, y in pixels, z in 0..1, plus view position.
+/// A clipped corner in screen space: x, y in pixels, z in 0..1, its shade and the shade's weight.
 #[derive(Clone, Copy)]
 struct Sv {
     x: f32,
     y: f32,
     z: f32,
+    dark: f32,
+    weight: f32,
 }
 
-fn to_screen(proj: &Mat4, v: V3, w: f32, h: f32) -> Sv {
+fn to_screen(proj: &Mat4, (v, dark): (V3, f32), w: f32, h: f32) -> Sv {
     let x = proj[0] * v[0] + proj[4] * v[1] + proj[8] * v[2] + proj[12];
     let y = proj[1] * v[0] + proj[5] * v[1] + proj[9] * v[2] + proj[13];
     let z = proj[2] * v[0] + proj[6] * v[1] + proj[10] * v[2] + proj[14];
     let cw = proj[3] * v[0] + proj[7] * v[1] + proj[11] * v[2] + proj[15];
-    Sv { x: (x / cw * 0.5 + 0.5) * w, y: (0.5 - y / cw * 0.5) * h, z: z / cw }
+    Sv { x: (x / cw * 0.5 + 0.5) * w, y: (0.5 - y / cw * 0.5) * h, z: z / cw, dark, weight: 1.0 / cw }
 }
 
 /// Keeps the part of a polygon in front of the near plane (view space looks down -z).
-fn clip_near(poly: &[V3]) -> Vec<V3> {
+fn clip_near(poly: &[(V3, f32)]) -> Vec<(V3, f32)> {
     let lim = -NEAR * 1.0001;
     let mut out = Vec::with_capacity(poly.len() + 2);
     for i in 0..poly.len() {
-        let (a, b) = (poly[i], poly[(i + 1) % poly.len()]);
+        let ((a, da), (b, db)) = (poly[i], poly[(i + 1) % poly.len()]);
         let (ina, inb) = (a[2] <= lim, b[2] <= lim);
         if ina {
-            out.push(a);
+            out.push((a, da));
         }
         if ina != inb {
             let t = (lim - a[2]) / (b[2] - a[2]);
-            out.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, lim]);
+            out.push(([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, lim], da + (db - da) * t));
         }
     }
     out
 }
 
-/// Calls `hit(index, z)` for every pixel centre of a `w` by `h` picture inside the triangle.
-fn triangle(w: i32, h: i32, a: Sv, b: Sv, c: Sv, mut hit: impl FnMut(usize, f32)) {
+/// Calls `hit(index, z, shade)` for every pixel centre of a `w` by `h` picture inside the triangle.
+fn triangle(w: i32, h: i32, a: Sv, b: Sv, c: Sv, mut hit: impl FnMut(usize, f32, f32)) {
         let area = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
         if area.abs() < 1e-9 {
             return;
@@ -83,13 +87,15 @@ fn triangle(w: i32, h: i32, a: Sv, b: Sv, c: Sv, mut hit: impl FnMut(usize, f32)
                     continue;
                 }
                 let z = w0 * a.z + w1 * b.z + w2 * c.z;
-                hit((y * w + x) as usize, z);
+                let k = [w0 * a.weight, w1 * b.weight, w2 * c.weight];
+                let dark = (k[0] * a.dark + k[1] * b.dark + k[2] * c.dark) / (k[0] + k[1] + k[2]);
+                hit((y * w + x) as usize, z, dark);
             }
         }
     }
 
 /// Near-clips and fans a polygon in view space; the number of triangles drawn.
-fn polygon(w: i32, h: i32, proj: &Mat4, poly: &[V3], hit: &mut impl FnMut(usize, f32)) -> usize {
+fn polygon(w: i32, h: i32, proj: &Mat4, poly: &[(V3, f32)], hit: &mut impl FnMut(usize, f32, f32)) -> usize {
         let poly = clip_near(poly);
         if poly.len() < 3 {
             return 0;
@@ -115,11 +121,15 @@ fn view_normals(nm: &Mat4) -> [V3; 6] {
     out
 }
 
-fn facing(q: &Quad, pv: &PartView) -> Option<[V3; 4]> {
-    let c = q.corners.map(|p| point(&pv.mv, p));
+/// The corners in view space with their shades, from the one the square is cut at.
+fn facing(q: &Quad, pv: &PartView) -> Option<[(V3, f32); 4]> {
+    let c: [(V3, f32); 4] = std::array::from_fn(|k| {
+        let k = (k + q.look.cut()) % 4;
+        (point(&pv.mv, q.corners[k]), q.look.shades[k] as f32)
+    });
     let n = pv.normals[q.face as usize];
     // the eye is the origin: a face whose front points away from it can't be seen
-    (super::camera::dot(n, [-c[0][0], -c[0][1], -c[0][2]]) >= 0.0).then_some(c)
+    (super::camera::dot(n, c[0].0.map(|v| -v)) >= 0.0).then_some(c)
 }
 
 pub fn render(scene: &Scene, w: u32, h: u32) -> Picture {
@@ -131,7 +141,7 @@ pub fn render_on(scene: &Scene, w: u32, h: u32, clear: bool) -> Picture {
     let t0 = std::time::Instant::now();
     let (w, h) = fit(w, h);
     let n = (w * h) as usize;
-    let mut r = Raster { w: w as i32, h: h as i32, depth: vec![1.0; n], face: vec![0; n], color: vec![[0.0; 4]; n] };
+    let mut r = Raster { w: w as i32, h: h as i32, depth: vec![1.0; n], face: vec![0; n], dark: vec![0.0; n], color: vec![[0.0; 4]; n] };
     let proj = perspective(w as f32 / h as f32);
     let views: Vec<PartView> = scene
         .parts
@@ -143,22 +153,6 @@ pub fn render_on(scene: &Scene, w: u32, h: u32, clear: bool) -> Picture {
         .collect();
     let mut triangles = 0;
 
-    for (pi, part) in scene.parts.iter().enumerate() {
-        let pv = &views[pi];
-        for (qi, q) in part.mesh.quads[..part.mesh.opaque].iter().enumerate() {
-            let Some(c) = facing(q, pv) else { continue };
-            let id = ((pi as u32) << 20 | qi as u32) + 1;
-            let (depth, face) = (&mut r.depth, &mut r.face);
-            let mut hit = |i: usize, z: f32| {
-                if z >= 0.0 && z < depth[i] {
-                    depth[i] = z;
-                    face[i] = id;
-                }
-            };
-            triangles += polygon(r.w, r.h, &proj, &c, &mut hit);
-        }
-    }
-
     let t = (super::camera::FOV_DEG.to_radians() / 2.0).tan();
     let aspect = w as f32 / h as f32;
     let eye_of = |i: usize| {
@@ -168,34 +162,51 @@ pub fn render_on(scene: &Scene, w: u32, h: u32, clear: bool) -> Picture {
     };
     let brdf = scene.brdf.as_deref();
     let k = [scene.light.sun, scene.light.spec, scene.light.ambient];
-    for i in 0..n {
-        let id = r.face[i];
-        if id == 0 {
-            continue;
-        }
-        let (pi, qi) = (((id - 1) >> 20) as usize, ((id - 1) & 0xfffff) as usize);
-        let q = &scene.parts[pi].mesh.quads[qi];
+    let paint = |q: &Quad, pi: usize, i: usize, dark: f32| {
         let l = q.look;
-        let rgb = [((l.rgb >> 16) & 255) as f32 / 255.0, ((l.rgb >> 8) & 255) as f32 / 255.0, (l.rgb & 255) as f32 / 255.0];
-        let c = shade(brdf, rgb, views[pi].normals[q.face as usize], scene.sun, eye_of(i), l.spec as f32, l.kind >= 2, 1.0, k);
-        r.color[i] = [c[0].clamp(0.0, 1.0), c[1].clamp(0.0, 1.0), c[2].clamp(0.0, 1.0), 1.0];
+        let rgb = [16, 8, 0].map(|bit| ((l.rgb >> bit) & 255) as f32 / 255.0 * (1.0 - 0.075 * dark));
+        shade(brdf, rgb, views[pi].normals[q.face as usize], scene.sun, eye_of(i), TILES[l.tile() as usize], l.glows(), l.opacity(), k)
+    };
+    for glass in [false, true] {
+        r.face.fill(0);
+        for (pi, part) in scene.parts.iter().enumerate() {
+            let m = &part.mesh;
+            let range = if glass { m.opaque..m.glass } else { 0..m.opaque };
+            for (qi, q) in m.quads[range.clone()].iter().enumerate() {
+                let Some(c) = facing(q, &views[pi]) else { continue };
+                let id = ((pi as u32) << 20 | (range.start + qi) as u32) + 1;
+                let (depth, face, darks) = (&mut r.depth, &mut r.face, &mut r.dark);
+                let mut hit = |i: usize, z: f32, dark: f32| {
+                    if z >= 0.0 && z < depth[i] {
+                        depth[i] = z;
+                        face[i] = id;
+                        darks[i] = dark;
+                    }
+                };
+                triangles += polygon(r.w, r.h, &proj, &c, &mut hit);
+            }
+        }
+        for i in (0..n).filter(|&i| r.face[i] != 0) {
+            let id = r.face[i] - 1;
+            let pi = (id >> 20) as usize;
+            let c = paint(&scene.parts[pi].mesh.quads[(id & 0xfffff) as usize], pi, i, r.dark[i]);
+            if glass {
+                blend(&mut r.color[i], c);
+            } else {
+                r.color[i] = [c[0].clamp(0.0, 1.0), c[1].clamp(0.0, 1.0), c[2].clamp(0.0, 1.0), 1.0];
+            }
+        }
     }
 
     for &pi in &scene.glass {
-        let (part, pv) = (&scene.parts[pi], &views[pi]);
-        for q in &part.mesh.quads[part.mesh.opaque..] {
-            debug_assert!(is_glass(q.look.kind));
-            let Some(c) = facing(q, pv) else { continue };
-            let l = q.look;
-            let rgb = [((l.rgb >> 16) & 255) as f32 / 255.0, ((l.rgb >> 8) & 255) as f32 / 255.0, (l.rgb & 255) as f32 / 255.0];
-            let n = pv.normals[q.face as usize];
+        let m = &scene.parts[pi].mesh;
+        for q in &m.quads[m.glass..] {
+            let Some(c) = facing(q, &views[pi]) else { continue };
             let (depth, color) = (&r.depth, &mut r.color);
-            let mut hit = |i: usize, z: f32| {
-                if z < 0.0 || z > depth[i] {
-                    return;
+            let mut hit = |i: usize, z: f32, dark: f32| {
+                if z >= 0.0 && z <= depth[i] {
+                    blend(&mut color[i], paint(q, pi, i, dark));
                 }
-                let s = shade(brdf, rgb, n, scene.sun, eye_of(i), 0.0, l.kind >= 2, l.opacity(), k);
-                blend(&mut color[i], s);
             };
             triangles += polygon(r.w, r.h, &proj, &c, &mut hit);
         }
@@ -241,7 +252,7 @@ fn blend(dst: &mut [f32; 4], s: [f32; 4]) {
 }
 
 fn draw_line(r: &mut Raster, proj: &Mat4, view: &Mat4, l: &super::scene::Line, depth_test: bool) {
-    let seg = clip_near(&[point(view, l.a), point(view, l.b)]);
+    let seg = clip_near(&[(point(view, l.a), 0.0), (point(view, l.b), 0.0)]);
     if seg.len() < 2 {
         return;
     }
@@ -350,10 +361,10 @@ mod tests {
 
     #[test]
     fn near_clipping_keeps_the_front_part() {
-        let quad = [[-1.0, -1.0, -2.0], [1.0, -1.0, -2.0], [1.0, 1.0, 0.5], [-1.0, 1.0, 0.5]];
+        let quad = [([-1.0, -1.0, -2.0], 0.0), ([1.0, -1.0, -2.0], 0.0), ([1.0, 1.0, 0.5], 1.0), ([-1.0, 1.0, 0.5], 1.0)];
         let c = clip_near(&quad);
         assert_eq!(c.len(), 4);
-        assert!(c.iter().all(|v| v[2] <= -NEAR));
+        assert!(c.iter().all(|v| v.0[2] <= -NEAR && v.1 < 1.0));
         assert_eq!(fit(4096, 4096), (1448, 1448));
     }
 }

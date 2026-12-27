@@ -1,4 +1,4 @@
-//! Trove's object lighting as voxel_mesh.js runs it, in view space:
+//! Trove's object lighting as the game runs it, in view space:
 //!
 //! lighting = sun * pow(max(N.L * 0.7 + 0.3, 0), 0.65) + brdf lobe * sun specular + ambient
 //! colour   = voxel colour * mix(lighting, 1.2, glow)
@@ -11,6 +11,10 @@ pub const SUN: f32 = 0.66;
 pub const SUN_SPEC: f32 = 0.85;
 pub const AMBIENT: f32 = 0.36;
 pub const SUN_DIR: V3 = [0.7, 1.0, 0.55];
+
+/// For each finish, its place in the atlas and how tight the highlight is, as the game has
+/// them; the last one is for still liquids.
+pub const TILES: [f32; 9] = [17.0 / 255.0 * 8.0, 57.0 / 255.0 * 8.0, 92.0 / 255.0 * 8.0, 110.0 / 255.0 * 8.0, 131.0 / 255.0 * 8.0, 187.0 / 255.0 * 8.0, 192.0 / 255.0 * 8.0, 224.0 / 255.0 * 8.0, 0.0];
 
 /// The 4x2 atlas of baked specular lobes (textures/brdfmap.dds), rows top-down.
 #[derive(Debug, Clone, PartialEq)]

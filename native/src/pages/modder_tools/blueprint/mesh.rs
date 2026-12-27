@@ -1,13 +1,17 @@
-//! voxel_mesh.js: only the faces that can be seen, by the rule the catalog rasterizer uses,
-//! then merged into rectangles where neighbouring faces share colour and material.
+//! Only the faces that can be seen, by the game's rules, then merged into rectangles where
+//! neighbouring faces share colour, material and corner shades.
 //!
-//! - no neighbour: draw
-//! - opaque next to opaque: cull
-//! - opaque next to transparent: draw (the solid shows through the glass)
-//! - transparent next to anything: cull
+//! - next to a solid or glowing block: cull
+//! - glass next to its own kind: cull
+//! - next to anything else: draw
+//!
+//! Liquids have rules of their own. Blocks that the game never draws hide nothing and are only
+//! shown as ghosts.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
+
+use btt_core::blueprint::kinds::{GLASS, GLOW, GLOW_GLASS, LIQUID, SOLID, UNDRAWN};
 
 use super::camera::Aabb;
 
@@ -27,12 +31,17 @@ pub const MAX_QUADS: usize = 600_000;
 /// A dense occupancy grid up to this many cells (16 MB); a sparser model uses a map.
 const MAX_GRID_CELLS: usize = 4 << 20;
 
+const TOP: usize = 2;
+const BOTTOM: usize = 3;
+/// How much of a face's height is drawn, in halves: only liquids have less than all.
+const FULL: [u8; 2] = [0, 2];
+
 pub fn is_opaque(kind: u8) -> bool {
-    kind == 0 || kind == 2
+    kind == SOLID || kind == GLOW
 }
 
 pub fn is_glass(kind: u8) -> bool {
-    kind == 1 || kind == 3
+    kind == GLASS || kind == GLOW_GLASS
 }
 
 /// One voxel set as the mesher reads it, in the blueprint's own grid.
@@ -138,17 +147,20 @@ pub struct Look {
     pub level: u8,
     pub spec: u8,
     pub rgb: u32,
+    /// How dark each corner is, 0 to 4.
+    pub shades: [u8; 4],
+    pub span: [u8; 2],
 }
 
 impl Look {
     fn of(v: &Voxels, i: usize) -> Look {
         let kind = v.kind[i];
         let level = if is_glass(kind) { v.level[i] } else { 255 };
-        let spec = if kind == 0 { v.spec[i] } else { 0 };
-        Look { kind, level, spec, rgb: v.rgb[i] }
+        let spec = if kind == SOLID || kind == LIQUID { v.spec[i] } else { 0 };
+        Look { kind, level, spec, rgb: v.rgb[i], shades: [0; 4], span: FULL }
     }
 
-    /// The material group voxel_mesh.js keys its meshes on: kind, glass level, specular.
+    /// The material: kind, glass level, finish.
     #[cfg_attr(not(test), allow(dead_code))]
     pub fn group(&self) -> (u8, u8, u8) {
         (self.kind, self.level, self.spec)
@@ -156,14 +168,41 @@ impl Look {
 
     pub fn opacity(&self) -> f32 {
         if is_glass(self.kind) {
-            (self.level as f32 / 255.0).powi(2)
+            self.level as f32 / 255.0
+        } else if self.kind == UNDRAWN {
+            0.35
         } else {
             1.0
         }
     }
+
+    pub fn glows(&self) -> bool {
+        self.kind == GLOW || self.kind == GLOW_GLASS
+    }
+
+    /// The highlight, as an index into `light::TILES`.
+    pub fn tile(&self) -> u8 {
+        match self.kind {
+            GLASS | GLOW_GLASS => 2,
+            LIQUID if self.spec == 0 => 8,
+            _ => self.spec,
+        }
+    }
+
+    /// Solids, then glass, then ghosts.
+    fn stage(&self) -> u8 {
+        is_glass(self.kind) as u8 + 2 * (self.kind == UNDRAWN) as u8
+    }
+
+    /// The corner that both triangles of the square start from: it is cut between its two
+    /// brighter corners.
+    pub fn cut(&self) -> usize {
+        let s = self.shades;
+        (s[1] + s[3] < s[0] + s[2]) as usize
+    }
 }
 
-/// One drawn vertex: 20 bytes. `info` is normal index, specular tile, flags (1 glow, 2 glass), 0.
+/// One drawn vertex: 20 bytes. `info` is normal index, specular tile, glow, corner shade.
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[repr(C)]
 pub struct Vertex {
@@ -183,13 +222,15 @@ pub struct Quad {
 
 static MESH_IDS: AtomicU64 = AtomicU64::new(1);
 
-/// A part's geometry: opaque quads first, then glass.
+/// A part's geometry: opaque quads first, then glass, then ghosts.
 #[derive(Debug, Default)]
 pub struct PartMesh {
     pub id: u64,
     pub quads: Vec<Quad>,
     pub opaque: usize,
-    /// The faces before merging, as voxel_mesh.js counts them.
+    /// Where the glass ends.
+    pub glass: usize,
+    /// The faces before merging.
     pub faces: usize,
     pub dropped: usize,
     pub bounds: Aabb,
@@ -200,11 +241,10 @@ impl PartMesh {
         let mut out = Vec::with_capacity(self.quads.len() * 4);
         for q in &self.quads {
             let l = q.look;
-            let flags = (l.kind >= 2) as u8 | (is_glass(l.kind) as u8) << 1;
             let a = (l.opacity() * 255.0).round() as u8;
             let rgba = [(l.rgb >> 16) as u8, (l.rgb >> 8) as u8, l.rgb as u8, a];
-            for c in q.corners {
-                out.push(Vertex { pos: c, rgba, info: [q.face, l.spec, flags, 0] });
+            for (c, shade) in q.corners.into_iter().zip(l.shades) {
+                out.push(Vertex { pos: c, rgba, info: [q.face, l.tile(), l.glows() as u8, shade] });
             }
         }
         out
@@ -212,9 +252,9 @@ impl PartMesh {
 
     pub fn indices(&self) -> Vec<u32> {
         let mut out = Vec::with_capacity(self.quads.len() * 6);
-        for i in 0..self.quads.len() as u32 {
-            let b = i * 4;
-            out.extend_from_slice(&[b, b + 1, b + 2, b, b + 2, b + 3]);
+        for (i, q) in self.quads.iter().enumerate() {
+            let (b, c) = (i as u32 * 4, q.look.cut() as u32);
+            out.extend_from_slice(&[b + c, b + c + 1, b + c + 2, b + c, b + c + 2, b + (c + 3) % 4]);
         }
         out
     }
@@ -225,29 +265,60 @@ impl PartMesh {
     }
 }
 
+fn along(c: [i32; 3], d: &[i32], by: i32) -> [i32; 3] {
+    [c[0] + d[0] * by, c[1] + d[1] * by, c[2] + d[2] * by]
+}
+
+/// Liquids are half as high as other blocks, unless they are marked or lie under another liquid.
+fn is_high(v: &Voxels, at: &Occupancy, i: usize) -> bool {
+    v.level[i] == 255 || at.get(along(v.cell(i), &FACES[TOP], 1)).is_some_and(|j| v.kind[j] == LIQUID && v.rgb[j] != v.rgb[i])
+}
+
+/// The part of a face that is drawn, or `None` where it isn't seen.
+fn face_span(v: &Voxels, at: &Occupancy, i: usize, f: usize) -> Option<[u8; 2]> {
+    let kind = v.kind[i];
+    let near = at.get(along(v.cell(i), &FACES[f], 1));
+    let near_kind = near.map(|j| v.kind[j]);
+    if kind != LIQUID {
+        let hidden = near_kind.is_some_and(|k| is_opaque(k) || (k == kind && (is_glass(k) || k == UNDRAWN)));
+        return (!hidden).then_some(FULL);
+    }
+    let high = is_high(v, at, i);
+    let side = f != TOP && f != BOTTOM;
+    if let Some(j) = near.filter(|&j| v.kind[j] == LIQUID && v.rgb[j] == v.rgb[i]) {
+        return (high && side && v.level[j] != 255).then_some([1, 2]);
+    }
+    if near_kind.is_some_and(|k| is_opaque(k) || k == GLASS) && (f != TOP || high) {
+        return None;
+    }
+    Some([0, if high { 2 } else { 1 }])
+}
+
+/// A corner is as dark as the solid blocks in front of it say: the two beside it, the one
+/// across and the face's own.
+fn corner_shade(v: &Voxels, at: &Occupancy, c: [i32; 3], face: &[i32; 9], su: i32, sv: i32) -> u8 {
+    let solid = |c: [i32; 3]| at.get(c).is_some_and(|j| is_opaque(v.kind[j])) as u8;
+    let front = along(c, face, 1);
+    let (u, w) = (along(front, &face[3..], su), along(front, &face[6..], sv));
+    let (a, b) = (solid(u), solid(w));
+    if a + b == 2 {
+        return 4;
+    }
+    a + b + solid(along(u, &face[6..], sv)) + solid(front)
+}
+
 /// Which faces of each live row are drawn, as six bits.
 pub fn face_masks(v: &Voxels, at: &Occupancy) -> Vec<u8> {
     let mut masks = vec![0u8; v.len()];
     for i in (0..v.len()).filter(|&i| v.live[i]) {
-        let opaque = is_opaque(v.kind[i]);
-        let c = v.cell(i);
-        let mut bits = 0;
-        for (f, face) in FACES.iter().enumerate() {
-            let nb = at.get([c[0] + face[0], c[1] + face[1], c[2] + face[2]]);
-            let draw = match nb {
-                None => true,
-                Some(j) => opaque && !is_opaque(v.kind[j]),
-            };
-            if draw {
-                bits |= 1 << f;
-            }
+        for f in 0..6 {
+            masks[i] |= (face_span(v, at, i, f).is_some() as u8) << f;
         }
-        masks[i] = bits;
     }
     masks
 }
 
-/// Face counts per material group, for comparing with voxel_mesh.js.
+/// Face counts per material.
 #[cfg_attr(not(test), allow(dead_code))]
 pub fn group_counts(v: &Voxels, masks: &[u8]) -> Vec<((u8, u8, u8), usize)> {
     let mut counts: HashMap<(u8, u8, u8), usize> = HashMap::new();
@@ -272,8 +343,8 @@ pub fn build(v: &Voxels, greedy: bool) -> (PartMesh, Occupancy) {
     let masks = face_masks(v, &at);
     let mut mesh = PartMesh { id: MESH_IDS.fetch_add(1, Ordering::Relaxed), ..Default::default() };
 
-    // (glass?, face, plane, look, v, u): sorting puts each merge run together, opaque first.
-    let mut cells: Vec<(bool, u8, i32, Look, i32, i32)> = Vec::new();
+    // (stage, face, plane, look, v, u): sorting puts each merge run together, opaque first.
+    let mut cells: Vec<(u8, u8, i32, Look, i32, i32)> = Vec::new();
     for i in (0..v.len()).filter(|&i| masks[i] != 0) {
         let c = v.cell(i);
         let look = Look::of(v, i);
@@ -282,7 +353,9 @@ pub fn build(v: &Voxels, greedy: bool) -> (PartMesh, Occupancy) {
                 continue;
             }
             let (n, ua, va) = (axis([face[0], face[1], face[2]]), axis([face[3], face[4], face[5]]), axis([face[6], face[7], face[8]]));
-            cells.push((is_glass(look.kind), f as u8, c[n], look, c[va], c[ua]));
+            let shades = [(-1, -1), (1, -1), (1, 1), (-1, 1)].map(|(su, sv)| corner_shade(v, &at, c, face, su, sv));
+            let look = Look { shades, span: face_span(v, &at, i, f).unwrap_or(FULL), ..look };
+            cells.push((look.stage(), f as u8, c[n], look, c[va], c[ua]));
             mesh.bounds.add([c[0] as f32 - 0.5, c[1] as f32 - 0.5, c[2] as f32 - 0.5]);
             mesh.bounds.add([c[0] as f32 + 0.5, c[1] as f32 + 0.5, c[2] as f32 + 0.5]);
         }
@@ -307,11 +380,16 @@ pub fn build(v: &Voxels, greedy: bool) -> (PartMesh, Occupancy) {
             let (vv, u0) = (run[k].4, run[k].5);
             let (mut u1, mut v1) = (u0, vv);
             used[start + k] = true;
-            if greedy {
+            // Along a side only faces whose shades don't change that way can be joined.
+            let [s0, s1, s2, s3] = key.3.shades;
+            let whole = greedy && key.3.kind != LIQUID;
+            if whole && s0 == s1 && s3 == s2 {
                 while let Some(j) = find(vv, u1 + 1).filter(|&j| !used[start + j]) {
                     used[start + j] = true;
                     u1 += 1;
                 }
+            }
+            if whole && s0 == s3 && s1 == s2 {
                 'grow: loop {
                     let row: Vec<usize> = (u0..=u1).filter_map(|u| find(v1 + 1, u).filter(|&j| !used[start + j])).collect();
                     if row.len() != (u1 - u0 + 1) as usize {
@@ -337,9 +415,19 @@ pub fn build(v: &Voxels, greedy: bool) -> (PartMesh, Occupancy) {
                 p
             };
             let (ul, uh, vl, vh) = (u0 as f32 - 0.5, u1 as f32 + 0.5, vv as f32 - 0.5, v1 as f32 + 0.5);
-            mesh.quads.push(Quad { face: key.1, look: key.3, corners: [corner(ul, vl), corner(uh, vl), corner(uh, vh), corner(ul, vh)] });
-            if !key.0 {
+            let mut corners = [corner(ul, vl), corner(uh, vl), corner(uh, vh), corner(ul, vh)];
+            if key.3.span != FULL {
+                let y = if n == 1 { key.2 } else if ua == 1 { u0 } else { vv } as f32;
+                for p in &mut corners {
+                    p[1] = y - 0.5 + key.3.span[(p[1] > y) as usize] as f32 / 2.0;
+                }
+            }
+            mesh.quads.push(Quad { face: key.1, look: key.3, corners });
+            if key.0 == 0 {
                 mesh.opaque = mesh.quads.len();
+            }
+            if key.0 <= 1 {
+                mesh.glass = mesh.quads.len();
             }
         }
         start = end;
@@ -377,6 +465,32 @@ mod tests {
         assert_eq!(build(&model(&[([0, 0, 0], 1), ([1, 0, 0], 1)]), false).0.faces, 10);
         // glow is opaque, glow-glass is glass
         assert_eq!(build(&model(&[([0, 0, 0], 2), ([1, 0, 0], 3)]), false).0.faces, 11);
+        // glass is joined only with its own kind
+        assert_eq!(build(&model(&[([0, 0, 0], 1), ([1, 0, 0], 3)]), false).0.faces, 12);
+        // a block that is never drawn hides nothing, and its ghost comes last
+        let (m, _) = build(&model(&[([0, 0, 0], 0), ([1, 0, 0], UNDRAWN)]), false);
+        assert_eq!((m.faces, m.opaque, m.glass), (11, 6, 6));
+    }
+
+    #[test]
+    fn liquids_are_half_as_high() {
+        let top = |v: &Voxels| build(v, true).0.quads.iter().filter(|q| q.face == 2).map(|q| q.corners[0][1]).collect::<Vec<_>>();
+        let mut v = model(&[([0, 0, 0], LIQUID)]);
+        v.level[0] = 128;
+        assert_eq!(top(&v), [0.0]);
+        v.level[0] = 255;
+        assert_eq!(top(&v), [0.5]);
+    }
+
+    #[test]
+    fn corners_get_darker_where_solid_blocks_meet() {
+        let top = |cells: &[([i32; 3], u8)]| build(&model(cells), false).0.quads.iter().find(|q| q.face == 2 && q.corners[0][1] == 0.5).unwrap().look;
+        assert_eq!(top(&[([0, 0, 0], 0)]).shades, [0; 4]);
+        // the corners go up z first, then x
+        assert_eq!(top(&[([0, 0, 0], 0), ([1, 1, 0], 0)]).shades, [0, 0, 1, 1]);
+        let corner = top(&[([0, 0, 0], 0), ([1, 1, 0], 0), ([0, 1, 1], 0)]);
+        assert_eq!((corner.shades, corner.cut()), ([0, 1, 4, 1], 1));
+        assert_eq!(top(&[([0, 0, 0], 0), ([1, 1, 0], 1)]).shades, [0; 4]);
     }
 
     #[test]
@@ -443,9 +557,8 @@ mod tests {
         assert_eq!(group_counts(&v, &masks), vec![((0, 255, 0), 5), ((0, 255, 3), 5), ((1, 112, 0), 6)]);
     }
 
-    /// The same block scratch/mixed.js feeds voxel_mesh.js under Node; these are its counts.
     #[test]
-    fn mixed_kinds_match_voxel_mesh_js() {
+    fn mixed_kinds_are_counted_by_material() {
         let mut v = Voxels::default();
         for x in 0..4 {
             for y in 0..3 {

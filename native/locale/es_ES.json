@@ -441,7 +441,6 @@
     },
     "native.blueprint.attach_inside": "Se sujeta en {x}, {y}, {z}: el marcador rosa de la vista, por donde lo agarra el juego.",
     "native.blueprint.attach_outside": "Se sujeta en {x}, {y}, {z}, fuera del modelo, lo correcto para un sombrero o una máscara: el hueco es donde va la cabeza.",
-    "native.blueprint.attach_old": "Este es un plano antiguo (v{version}), que no guarda punto de sujeción, así que no hay ninguno que mostrar.",
     "native.blueprint.lighting": "Iluminación",
     "native.blueprint.intensity": "Intensidad",
     "native.blueprint.direction": "Dirección",

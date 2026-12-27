@@ -441,7 +441,6 @@
     },
     "native.blueprint.attach_inside": "Fixa-se em {x}, {y}, {z}: o marcador cor-de-rosa na vista, por onde o jogo o segura.",
     "native.blueprint.attach_outside": "Fixa-se em {x}, {y}, {z}, fora do modelo, o que está certo para um chapéu ou uma máscara: o espaço vazio é onde fica a cabeça.",
-    "native.blueprint.attach_old": "Este é um blueprint antigo (v{version}), que não guarda ponto de fixação, por isso não há nenhum para mostrar.",
     "native.blueprint.lighting": "Iluminação",
     "native.blueprint.intensity": "Intensidade",
     "native.blueprint.direction": "Direção",

@@ -442,7 +442,6 @@
     },
     "native.blueprint.attach_inside": "Attaches at {x}, {y}, {z}: the pink marker in the view, where the game grips it.",
     "native.blueprint.attach_outside": "Attaches at {x}, {y}, {z}, outside the model, which is right for a hat or mask: the gap is where the head goes.",
-    "native.blueprint.attach_old": "This is an older blueprint (v{version}), which stores no attachment point, so there is none to show.",
     "native.blueprint.lighting": "Lighting",
     "native.blueprint.intensity": "Intensity",
     "native.blueprint.direction": "Direction",

@@ -405,7 +405,6 @@
     },
     "native.blueprint.attach_inside": "挂载于 {x}, {y}, {z}：即视图中的粉色标记，游戏从这里抓住它。",
     "native.blueprint.attach_outside": "挂载于 {x}, {y}, {z}，位于模型之外。对帽子或面具来说这是正确的：空隙处就是头部的位置。",
-    "native.blueprint.attach_old": "这是较旧的蓝图（v{version}），不保存挂载点，因此没有可显示的内容。",
     "native.blueprint.lighting": "光照",
     "native.blueprint.intensity": "强度",
     "native.blueprint.direction": "方向",

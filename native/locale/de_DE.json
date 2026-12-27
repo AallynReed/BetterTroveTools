@@ -441,7 +441,6 @@
     },
     "native.blueprint.attach_inside": "Befestigt bei {x}, {y}, {z}: die rosa Markierung in der Ansicht, an der das Spiel es greift.",
     "native.blueprint.attach_outside": "Befestigt bei {x}, {y}, {z}, außerhalb des Modells. Für einen Hut oder eine Maske ist das richtig: In die Lücke kommt der Kopf.",
-    "native.blueprint.attach_old": "Das ist ein älterer Bauplan (v{version}), der keinen Befestigungspunkt speichert, deshalb wird keiner angezeigt.",
     "native.blueprint.lighting": "Beleuchtung",
     "native.blueprint.intensity": "Intensität",
     "native.blueprint.direction": "Richtung",

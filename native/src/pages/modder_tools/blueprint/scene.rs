@@ -24,7 +24,7 @@ pub struct Line {
     pub depth: bool,
 }
 
-/// The sun: a world direction and the three strengths voxel_mesh.js's uniforms carry.
+/// The sun: a world direction and the three strengths the shader takes.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Lighting {
     pub dir: V3,
@@ -72,7 +72,7 @@ pub struct Scene {
     pub light: Lighting,
     /// A flat backdrop in sRGB, or the default gradient.
     pub backdrop: Option<[f32; 3]>,
-    /// Part indices far to near, the order glass is blended in.
+    /// The parts with glass or ghosts, far to near, the order they are blended in.
     pub glass: Vec<usize>,
     pub lines: Arc<Vec<Line>>,
     pub brdf: Option<Arc<Brdf>>,
@@ -108,7 +108,7 @@ impl Scene {
     }
 }
 
-/// Parts with glass, furthest first by the view depth of their box's centre, as three.js
+/// Parts with glass or ghosts, furthest first by the view depth of their box's centre, as three.js
 /// sorts transparent objects.
 pub fn glass_order(parts: &[Part], view: &Mat4) -> Vec<usize> {
     let mut order: Vec<(usize, f32)> = parts.iter().enumerate().filter(|(_, p)| p.mesh.opaque < p.mesh.quads.len()).map(|(i, p)| (i, point(view, p.mesh.bounds.transformed(&p.model).center())[2])).collect();

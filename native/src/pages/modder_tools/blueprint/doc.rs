@@ -6,6 +6,7 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
+use btt_core::blueprint::kinds;
 use serde_json::{json, Value};
 
 use super::api::Upload;
@@ -52,6 +53,7 @@ pub struct Rec {
     pub w: u8,
     pub live: bool,
     pub added: bool,
+    look: [u8; 3],
 }
 
 static DOC_IDS: AtomicU64 = AtomicU64::new(1);
@@ -82,6 +84,7 @@ pub struct Doc {
     base_rgb: Vec<u32>,
     base_t: Vec<u16>,
     base_w: Vec<u8>,
+    base_look: Vec<[u8; 3]>,
     /// Row to index in the file, or -1 for a voxel the user placed.
     orig: Vec<i64>,
     pub materials: Vec<(u16, u8, String)>,
@@ -151,20 +154,10 @@ fn palette_of(v: &Value) -> Vec<Material> {
         .collect()
 }
 
-/// `reshade`: the render arrays from (type, w), as `material_for` on the server works them out.
-pub fn look_of(t: u16, w: u8) -> (u8, u8, u8) {
-    let glass = matches!(t, 18 | 54 | 56);
-    let glow = matches!(t, 55 | 56);
-    let kind = match (glow, glass) {
-        (true, true) => 3,
-        (true, false) => 2,
-        (false, true) => 1,
-        (false, false) => 0,
-    };
-    let wl = w.min(7);
-    let level = if glass { 16 + 32 * wl } else { 255 };
-    let spec = if kind == 0 { wl } else { 0 };
-    (kind, level, spec)
+/// The kind, level and finish that the game draws a voxel with its own colour in.
+pub fn look_of(rgb: u32, t: u16, w: u8) -> [u8; 3] {
+    let (_, _, _, kind, level, spec) = kinds::look((rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8, w, t);
+    [kind, level, spec]
 }
 
 impl Doc {
@@ -214,6 +207,7 @@ impl Doc {
             base_rgb: rgb,
             base_t: t.clone(),
             base_w: w.clone(),
+            base_look: (0..n).map(|i| [vox.kind[i], vox.level[i], vox.spec[i]]).collect(),
             t,
             w,
             edit: flags("edit"),
@@ -285,15 +279,21 @@ impl Doc {
         }
     }
 
+    fn look(&self, i: usize) -> [u8; 3] {
+        [self.vox.kind[i], self.vox.level[i], self.vox.spec[i]]
+    }
+
+    fn set_look(&mut self, i: usize, look: [u8; 3]) {
+        [self.vox.kind[i], self.vox.level[i], self.vox.spec[i]] = look;
+    }
+
+    /// After a change, which only voxels that show their own colour can have.
     fn reshade(&mut self, i: usize) {
-        let (k, l, s) = look_of(self.t[i], self.w[i]);
-        self.vox.kind[i] = k;
-        self.vox.level[i] = l;
-        self.vox.spec[i] = s;
+        self.set_look(i, look_of(self.vox.rgb[i], self.t[i], self.w[i]));
     }
 
     fn rec(&self, i: usize) -> Rec {
-        Rec { row: i, rgb: self.vox.rgb[i], t: self.t[i], w: self.w[i], live: self.vox.live[i], added: false }
+        Rec { row: i, rgb: self.vox.rgb[i], t: self.t[i], w: self.w[i], live: self.vox.live[i], added: false, look: self.look(i) }
     }
 
     /// Paints what this voxel allows: its colour unless the game tints it, its material
@@ -364,7 +364,7 @@ impl Doc {
         self.occ.set(c, Some(i));
         self.bounds.add([c[0] as f32 - 0.5, c[1] as f32 - 0.5, c[2] as f32 - 0.5]);
         self.bounds.add([c[0] as f32 + 0.5, c[1] as f32 + 0.5, c[2] as f32 + 0.5]);
-        batch.push(Rec { row: i, rgb: 0, t: 0, w: 0, live: false, added: true });
+        batch.push(Rec { row: i, rgb: 0, t: 0, w: 0, live: false, added: true, look: [0; 3] });
         i
     }
 
@@ -405,7 +405,7 @@ impl Doc {
                 self.t[i] = r.t;
                 self.w[i] = r.w;
                 self.vox.live[i] = r.live;
-                self.reshade(i);
+                self.set_look(i, r.look);
             }
             let c = self.cell(i);
             if self.vox.live[i] {
@@ -449,7 +449,7 @@ impl Doc {
             self.t[i] = self.base_t[o];
             self.w[i] = self.base_w[o];
             self.vox.live[i] = true;
-            self.reshade(i);
+            self.set_look(i, self.base_look[o]);
             self.occ.set(c, Some(i));
         }
         self.history.clear();
@@ -681,9 +681,23 @@ mod tests {
         assert_eq!(d.vox.len(), 3);
         assert_eq!(d.label(1), "Solid \u{b7} Metal");
         assert_eq!(d.row_at([2, 0, 0]), Some(2));
-        assert_eq!(look_of(18, 3), (1, 112, 0));
-        assert_eq!(look_of(56, 9), (3, 240, 0));
-        assert_eq!(look_of(21, 5), (0, 255, 5));
+        assert_eq!(look_of(0, 18, 3), [1, 112, 0]);
+        assert_eq!(look_of(0, 56, 9), [3, 48, 0]);
+        assert_eq!(look_of(0, 21, 5), [0, 255, 5]);
+    }
+
+    #[test]
+    fn a_liquid_keeps_its_height_when_brought_back() {
+        let mut d = doc();
+        d.set_look(0, [kinds::LIQUID, 128, 7]);
+        d.t[0] = 67;
+        let mut batch = Vec::new();
+        d.erase(0, &mut batch);
+        d.add(d.cell(0), Paint { rgb: 1, t: 21, w: 0 }, &mut batch);
+        d.commit(batch);
+        assert_eq!(d.look(0), [kinds::SOLID, 255, 0]);
+        d.undo();
+        assert_eq!((d.look(0), d.t[0], d.vox.live[0]), ([kinds::LIQUID, 128, 7], 67, true));
     }
 
     #[test]

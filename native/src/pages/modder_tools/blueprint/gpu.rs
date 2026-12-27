@@ -43,6 +43,7 @@ struct GpuMesh {
     vertices: wgpu::Buffer,
     indices: wgpu::Buffer,
     opaque: u32,
+    glass: u32,
     total: u32,
 }
 
@@ -57,7 +58,9 @@ struct Target {
 
 pub struct Pipeline {
     opaque: wgpu::RenderPipeline,
+    glass_depth: wgpu::RenderPipeline,
     glass: wgpu::RenderPipeline,
+    ghost: wgpu::RenderPipeline,
     lines_over: wgpu::RenderPipeline,
     lines_depth: wgpu::RenderPipeline,
     blit: wgpu::RenderPipeline,
@@ -191,12 +194,12 @@ impl shader::Pipeline for Pipeline {
             color: wgpu::BlendComponent { src_factor: wgpu::BlendFactor::SrcAlpha, dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha, operation: wgpu::BlendOperation::Add },
             alpha: wgpu::BlendComponent { src_factor: wgpu::BlendFactor::One, dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha, operation: wgpu::BlendOperation::Add },
         };
-        let make = |label: &str, layout: &wgpu::PipelineLayout, vs: &str, fs: &str, attrs: &[wgpu::VertexAttribute], stride: u64, topology: wgpu::PrimitiveTopology, blend: Option<wgpu::BlendState>, write: bool, compare: wgpu::CompareFunction| {
+        let make = |label: &str, layout: &wgpu::PipelineLayout, vs: &str, fs: &str, attrs: &[wgpu::VertexAttribute], stride: u64, topology: wgpu::PrimitiveTopology, blend: Option<wgpu::BlendState>, write: bool, compare: wgpu::CompareFunction, colours: wgpu::ColorWrites| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(label),
                 layout: Some(layout),
                 vertex: wgpu::VertexState { module: &module, entry_point: Some(vs), compilation_options: Default::default(), buffers: &[wgpu::VertexBufferLayout { array_stride: stride, step_mode: wgpu::VertexStepMode::Vertex, attributes: attrs }] },
-                fragment: Some(wgpu::FragmentState { module: &module, entry_point: Some(fs), compilation_options: Default::default(), targets: &[Some(wgpu::ColorTargetState { format: COLOR, blend, write_mask: wgpu::ColorWrites::ALL })] }),
+                fragment: Some(wgpu::FragmentState { module: &module, entry_point: Some(fs), compilation_options: Default::default(), targets: &[Some(wgpu::ColorTargetState { format: COLOR, blend, write_mask: colours })] }),
                 primitive: wgpu::PrimitiveState { topology, cull_mode: None, ..Default::default() },
                 depth_stencil: Some(wgpu::DepthStencilState { format: DEPTH, depth_write_enabled: write, depth_compare: compare, stencil: Default::default(), bias: Default::default() }),
                 multisample: wgpu::MultisampleState { count: SAMPLES, mask: !0, alpha_to_coverage_enabled: false },
@@ -207,10 +210,14 @@ impl shader::Pipeline for Pipeline {
         let tri = wgpu::PrimitiveTopology::TriangleList;
         let lines = wgpu::PrimitiveTopology::LineList;
         let less = wgpu::CompareFunction::LessEqual;
-        let opaque = make("btt.blueprint.opaque", &voxel_layout, "vs", "fs", &voxel_attrs, 20, tri, None, true, less);
-        let glass = make("btt.blueprint.glass", &voxel_layout, "vs", "fs", &voxel_attrs, 20, tri, Some(alpha_blend), false, less);
-        let lines_over = make("btt.blueprint.lines_over", &line_layout, "line_vs", "line_fs", &line_attrs, 28, lines, Some(alpha_blend), false, wgpu::CompareFunction::Always);
-        let lines_depth = make("btt.blueprint.lines_depth", &line_layout, "line_vs", "line_fs", &line_attrs, 28, lines, Some(alpha_blend), false, less);
+        let all = wgpu::ColorWrites::ALL;
+        let opaque = make("btt.blueprint.opaque", &voxel_layout, "vs", "fs", &voxel_attrs, 20, tri, None, true, less, all);
+        // The game fills in the depth of all glass first, so only the pane nearest to the eye is seen.
+        let glass_depth = make("btt.blueprint.glass_depth", &voxel_layout, "vs", "fs", &voxel_attrs, 20, tri, None, true, less, wgpu::ColorWrites::empty());
+        let glass = make("btt.blueprint.glass", &voxel_layout, "vs", "fs", &voxel_attrs, 20, tri, Some(alpha_blend), false, wgpu::CompareFunction::Equal, all);
+        let ghost = make("btt.blueprint.ghost", &voxel_layout, "vs", "fs", &voxel_attrs, 20, tri, Some(alpha_blend), false, less, all);
+        let lines_over = make("btt.blueprint.lines_over", &line_layout, "line_vs", "line_fs", &line_attrs, 28, lines, Some(alpha_blend), false, wgpu::CompareFunction::Always, all);
+        let lines_depth = make("btt.blueprint.lines_depth", &line_layout, "line_vs", "line_fs", &line_attrs, 28, lines, Some(alpha_blend), false, less, all);
         let blit = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("btt.blueprint.blit"),
             layout: Some(&blit_pl),
@@ -247,7 +254,9 @@ impl shader::Pipeline for Pipeline {
         });
         Pipeline {
             opaque,
+            glass_depth,
             glass,
+            ghost,
             lines_over,
             lines_depth,
             blit,
@@ -331,7 +340,7 @@ impl shader::Primitive for Frame {
             let indices = device.create_buffer(&wgpu::BufferDescriptor { label: Some("btt.blueprint.indices"), size: ib.len() as u64, usage: wgpu::BufferUsages::INDEX | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
             queue.write_buffer(&vertices, 0, &vb);
             queue.write_buffer(&indices, 0, &ib);
-            p.meshes.insert(m.id, GpuMesh { vertices, indices, opaque: m.opaque as u32 * 6, total: m.quads.len() as u32 * 6 });
+            p.meshes.insert(m.id, GpuMesh { vertices, indices, opaque: m.opaque as u32 * 6, glass: m.glass as u32 * 6, total: m.quads.len() as u32 * 6 });
         }
 
         let proj = perspective(size.0 as f32 / size.1 as f32);
@@ -404,12 +413,12 @@ impl shader::Primitive for Frame {
             });
             pass.set_bind_group(0, &p.globals_group, &[]);
             let solid: Vec<usize> = (0..scene.parts.len()).collect();
-            for glass in [false, true] {
-                pass.set_pipeline(if glass { &p.glass } else { &p.opaque });
-                for &i in if glass { &scene.glass } else { &solid } {
+            for (stage, pipeline) in [&p.opaque, &p.glass_depth, &p.glass, &p.ghost].into_iter().enumerate() {
+                pass.set_pipeline(pipeline);
+                for &i in if stage == 0 { &solid } else { &scene.glass } {
                     let part = &scene.parts[i];
                     let Some(m) = p.meshes.get(&part.mesh.id) else { continue };
-                    let range = if glass { m.opaque..m.total } else { 0..m.opaque };
+                    let range = [0..m.opaque, m.opaque..m.glass, m.opaque..m.glass, m.glass..m.total][stage].clone();
                     if range.is_empty() {
                         continue;
                     }
