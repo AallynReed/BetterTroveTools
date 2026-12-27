@@ -1,12 +1,11 @@
-//! utils/kiwi_blueprint/materials.py and voxel.py's `material_for`: what a voxel's
-//! `(type, w)` pair means, which pairs the palette may write, and how it renders.
+//! What a voxel's `(type, w)` pair is called and which pairs the palette may write.
 
 use std::sync::OnceLock;
 
 use serde_json::{json, Value};
 
 use crate::py;
-use super::qb;
+use super::{kinds, qb};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Class {
@@ -31,37 +30,17 @@ const SPECULAR_NAMES: [&str; 6] = ["Rough", "Metal", "Water", "Iridescent", "Wax
 const NO_SPECULAR_TYPE: u16 = 55;
 pub const GLASS_LEVELS: i64 = 8;
 pub const PLACEHOLDER_TYPE: u16 = 39;
-const AUTHORED_COLOUR_TYPES: [u16; 6] = [21, 18, 54, 55, 56, 24];
-
-fn internal_name(t: u16) -> Option<&'static str> {
-    Some(match t {
-        1 => "Terrain (dirt)",
-        2 => "Terrain (grass)",
-        3 => "Terrain (stone)",
-        4 => "Terrain (shadow)",
-        24 => "Placeable colour",
-        28 => "Decorative",
-        38 => "Trigger",
-        39 => "Deco placeholder",
-        59 => "Attachment",
-        79 => "Terrain (ice)",
-        94 => "Collision",
-        100 => "Terrain (snow)",
-        174 => "Terrain (lava)",
-        _ => return None,
-    })
-}
-
 fn palette_entry(t: u16) -> Option<(&'static str, Class)> {
     PALETTE_TYPES.iter().find(|p| p.0 == t).map(|p| (p.1, p.2))
 }
 
 pub fn alpha_for_w(w: i64) -> i64 {
-    16 + 32 * w.clamp(0, GLASS_LEVELS - 1)
+    16 + 32 * (w & 7)
 }
 
-pub fn is_procedural(t: u16, r: u8, g: u8, b: u8) -> bool {
-    !AUTHORED_COLOUR_TYPES.contains(&t) && r.max(g).max(b) <= 24
+/// The game ignores the stored colour of these.
+pub fn is_procedural(t: u16) -> bool {
+    !kinds::has_own_colour(t)
 }
 
 pub fn material_class(t: u16) -> Class {
@@ -77,7 +56,8 @@ fn opacity_pct(w: i64) -> i64 {
 }
 
 /// A human label for a `(type, w)` pair.
-pub fn describe(t: u16, w: i64) -> String {
+pub fn describe(t: u16, w: u8) -> String {
+    let w = (w & 7) as i64;
     if let Some((label, class)) = palette_entry(t) {
         if class == Class::Glass {
             return format!("{label} - {}% opacity", opacity_pct(w));
@@ -85,14 +65,19 @@ pub fn describe(t: u16, w: i64) -> String {
         if t == NO_SPECULAR_TYPE {
             return if w == 0 { label.to_string() } else { format!("{label} - unused finish {w}") };
         }
-        return match SPECULAR_NAMES.get(w as usize).filter(|_| w >= 0) {
+        return match SPECULAR_NAMES.get(w as usize) {
             Some(name) => format!("{label} - {name}"),
             None => format!("{label} - finish {w}"),
         };
     }
-    match internal_name(t) {
+    let name = match kinds::name(t) {
         Some(name) => format!("{name} (type {t})"),
-        None => format!("Unknown type {t}"),
+        None => format!("Type {t}"),
+    };
+    if kinds::is_drawn(t) {
+        name
+    } else {
+        format!("{name} - not drawn in game")
     }
 }
 
@@ -135,41 +120,14 @@ pub fn palette_json() -> &'static str {
                     SPECULAR_NAMES
                         .iter()
                         .enumerate()
-                        .map(|(w, name)| json!({"w": w, "label": name, "qb_map": "_s", "qb": qb_hex(qb::specular_rgb(w as i64))}))
+                        .map(|(w, name)| json!({"w": w, "label": name, "qb_map": "_s", "qb": qb_hex(qb::specular_rgb(w as u8).map(|c| (c[0], c[1], c[2])))}))
                         .collect()
                 };
-                json!({"type": t, "label": label, "class": class.name(), "options": options, "qb_map": "_t", "qb": qb_hex(qb::type_index(t).map(qb::type_rgb))})
+                json!({"type": t, "label": label, "class": class.name(), "options": options, "qb_map": "_t", "qb": qb_hex(qb::type_rgb(t, 0).map(|c| (c[0], c[1], c[2])))})
             })
             .collect();
         crate::json::dumps(&json!({"types": types, "glass_levels": GLASS_LEVELS}))
     })
-}
-
-/// voxel.py `material_for`: `(r, g, b, kind code, level, spec)`.
-pub fn material_for(r: u8, g: u8, b: u8, w: u8, t: u16) -> (u8, u8, u8, i64, i64, i64) {
-    let (mut r, mut g, mut b) = (r, g, b);
-    if !AUTHORED_COLOUR_TYPES.contains(&t) && r.max(g).max(b) <= 24 {
-        (r, g, b) = match t {
-            1 => (150, 130, 100),
-            2 => (40, 170, 0),
-            3 => (120, 120, 120),
-            4 => (110, 78, 165),
-            79 => (185, 194, 197),
-            100 => (220, 222, 225),
-            174 => (232, 33, 70),
-            _ => (110, 110, 110),
-        };
-    }
-    // KIND_CODE: S=0, G=1, E=2, GE=3.
-    let kind = match t {
-        55 => 2,
-        56 => 3,
-        18 | 54 => 1,
-        _ => 0,
-    };
-    let w = (w as i64).min(7);
-    let level = if kind == 1 || kind == 3 { 16 + 32 * w } else { 255 };
-    (r, g, b, kind, level, if kind == 0 { w } else { 0 })
 }
 
 #[cfg(test)]
@@ -179,10 +137,12 @@ mod tests {
     #[test]
     fn labels() {
         assert_eq!(describe(18, 3), "Glass - 44% opacity");
-        assert_eq!(describe(21, 9), "Solid - finish 9");
+        assert_eq!(describe(21, 9), "Solid - Metal");
         assert_eq!(describe(55, 2), "Glowing Solid - unused finish 2");
-        assert_eq!(describe(39, 0), "Deco placeholder (type 39)");
-        assert_eq!(describe(7, 0), "Unknown type 7");
+        assert_eq!(describe(21, 7), "Solid - finish 7");
+        assert_eq!(describe(39, 0), "Fake air (type 39)");
+        assert_eq!(describe(7, 0), "Sign (type 7) - not drawn in game");
+        assert_eq!(describe(35, 0), "Type 35");
         assert_eq!(validate_material(21, 9), Ok((21, 5)));
         assert_eq!(validate_material(1, 0), Err("Type 1 is not an editable material.".into()));
     }

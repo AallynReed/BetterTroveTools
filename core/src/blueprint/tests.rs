@@ -5,6 +5,10 @@
 //! run is `install_parity` (ignored): generate its cases with
 //! `python tools/parity/blueprint.py install <dir>`, then run it with
 //! `BTT_BLUEPRINT_PARITY=<dir> cargo test ... install_parity -- --ignored --nocapture`.
+//!
+//! The Python version guessed block looks, the origin of v3/v4 files, their placed objects and
+//! some `.qb` colours. This one follows the game, so the golden cases about those were recorded
+//! from it, and the runs against Python differ there.
 
 use std::path::{Path, PathBuf};
 use std::sync::Once;
@@ -155,6 +159,38 @@ fn fixture_parity() {
     let (failures, timings) = replay(&fixtures(), false);
     assert!(timings.len() > 200, "the fixtures are missing; run tools/parity/blueprint.py fixtures");
     assert!(failures.is_empty(), "{} of the parity cases differ:\n{}", failures.len(), failures.join("\n"));
+}
+
+fn cube(x: i64, y: i64, z: i64, t: u16) -> codec::Voxel {
+    codec::Voxel { x, y, z, r: 10, g: 20, b: 30, w: 0, t }
+}
+
+#[test]
+fn old_files_keep_the_point_the_game_holds_them_by() {
+    for version in [3, 4] {
+        let at = [-2, 5, -1];
+        let raw = codec::encode(&[cube(0, 0, 0, 21), cube(1, 0, 0, 21)], version, Some(at), &[], at, None).unwrap();
+        let edits = pyobj::loads(r#"[{"add": [-1, 0, 0], "rgb": 255, "type": 21, "w": 0}]"#).unwrap();
+        let d = codec::decode_full(&editor::apply_edits(&raw, &edits).unwrap().0).unwrap();
+        assert_eq!((d.pos, d.offset, d.size), ([-3, 5, -1], [-3, 5, -1], [3, 1, 1]));
+    }
+}
+
+#[test]
+fn a_placed_object_goes_when_its_voxel_goes() {
+    let objects = codec::write_entity_records(&[(1, 0, 0, vec![9])], &[]);
+    for version in [4, 5] {
+        let raw = codec::encode(&[cube(0, 0, 0, 21), cube(1, 0, 0, 59)], version, Some([0; 3]), &objects, [0; 3], None).unwrap();
+        let count = |data: &[u8]| codec::entity_count(&codec::decode_full(data).unwrap().entity_blob);
+        let (erased, summary) = editor::apply_edits(&raw, &pyobj::loads(r#"[{"i": 1, "del": true}]"#).unwrap()).unwrap();
+        assert_eq!((count(&erased), &summary["objects_removed"]), (0, &serde_json::json!(1)));
+        let over = codec::encode(&[cube(0, 0, 0, 21)], 5, Some([0; 3]), &[], [0; 3], None).unwrap();
+        for (x, kept) in [(1, 0), (2, 1)] {
+            let specs = pyobj::loads(&format!(r#"[{{"mode": "corner", "offset": [{x}, 0, 0]}}]"#)).unwrap();
+            let (flat, _) = editor::composite(&raw, &Py::List(Vec::new()), &[&over], &specs, 0).unwrap();
+            assert_eq!(count(&flat), kept);
+        }
+    }
 }
 
 #[test]

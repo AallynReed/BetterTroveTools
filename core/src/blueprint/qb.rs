@@ -4,6 +4,7 @@
 use serde_json::{json, Value};
 
 use super::codec::{self, Decoded, Voxel};
+use super::kinds;
 use super::materials::{self, Class};
 use crate::py;
 use super::util::{Cell, Error, Kind, OrderedMap, Result};
@@ -13,28 +14,41 @@ const CODEFLAG: u32 = 2;
 const NEXTSLICEFLAG: u32 = 6;
 const MAGENTA: [u8; 3] = [255, 0, 255];
 const WHITE: [u8; 3] = [255, 255, 255];
-const MAX_MAPPED_SPECULAR: u8 = 4;
-const VALID_ALPHA: [u8; 9] = [16, 48, 80, 112, 144, 176, 208, 240, 255];
 /// A matrix past this many cells is a .qb Python would choke on too.
 const MAX_CELLS: usize = 64_000_000;
 
-const TYPES: [(u16, [u8; 3]); 5] = [(21, [255, 255, 255]), (18, [128, 128, 128]), (54, [64, 64, 64]), (55, [255, 0, 0]), (56, [255, 255, 0])];
-const SPECULAR: [[u8; 3]; 5] = [[128, 0, 0], [0, 128, 0], [0, 0, 128], [128, 128, 0], [128, 0, 128]];
+/// The colours of the `_t` map: `(colour, type, value)`. Dirt, grass, stone and ice store the
+/// value that picks their look in place of a colour.
+const TYPE_MAP: [(u32, u16, Option<u32>); 47] = [
+    (0xffffff, 21, None), (0xfffeff, 23, None), (0xfffdff, 24, None), (0x808080, 18, None), (0x404040, 54, None), (0xff0000, 55, None),
+    (0xffff00, 56, None), (0xff8000, 28, None), (0x00c800, 2, Some(2)), (0x00c900, 2, Some(0)), (0x00ca00, 2, Some(1)), (0x00cb00, 2, Some(6)),
+    (0x00cc00, 2, Some(4)), (0x00cd00, 2, Some(5)), (0x00ce00, 100, None), (0x00cf00, 2, Some(7)), (0x00d000, 2, Some(9)), (0x00d100, 2, Some(10)),
+    (0x966432, 1, Some(2)), (0x976432, 1, Some(0)), (0x986432, 1, Some(1)), (0x996432, 1, Some(5)), (0x9a6432, 1, Some(3)), (0x9b6432, 1, Some(4)),
+    (0x9c6432, 102, Some(1)), (0x9d6432, 1, Some(7)), (0x9e6432, 1, Some(6)), (0x9f6432, 1, Some(8)), (0xa06432, 1, Some(9)), (0xa16432, 1, Some(16)),
+    (0xa26432, 1, Some(17)), (0xa36432, 1, Some(18)), (0x5a5a64, 3, Some(2)), (0x5a5a65, 3, Some(0)), (0x5a5a66, 3, Some(1)), (0x5a5a67, 3, Some(5)),
+    (0x5a5a68, 3, Some(3)), (0x5a5a69, 3, Some(4)), (0x5a5a6a, 3, Some(6)), (0x5a5a6b, 3, Some(8)), (0x5a5a6c, 3, Some(7)), (0x5a5a6d, 3, Some(9)),
+    (0x5a5a6e, 3, Some(10)), (0x391589, 1, Some(13)), (0xa14050, 1, Some(14)), (0xc7da82, 1, Some(15)), (0x152e89, 1, Some(19)),
+];
+const SPECULAR: [[u8; 3]; 6] = [[128, 0, 0], [0, 128, 0], [0, 0, 128], [128, 128, 0], [128, 0, 128], [0, 128, 128]];
+/// What glass gets when its `_a` colour is none of the eight levels.
+const OTHER_ALPHA: u8 = 3;
 
-/// `TYPE_TO_INDEX`.
-pub fn type_index(t: u16) -> Option<usize> {
-    TYPES.iter().position(|e| e.0 == t)
+fn pack(c: [u8; 3]) -> u32 {
+    (c[0] as u32) << 16 | (c[1] as u32) << 8 | c[2] as u32
 }
 
-/// `TYPE_MAP_RGB[index]`.
-pub fn type_rgb(index: usize) -> (u8, u8, u8) {
-    let c = TYPES[index].1;
-    (c[0], c[1], c[2])
+fn unpack(n: u32) -> [u8; 3] {
+    [(n >> 16) as u8, (n >> 8) as u8, n as u8]
 }
 
-/// `SPECULAR_MAP_RGB.get(w)`.
-pub fn specular_rgb(w: i64) -> Option<(u8, u8, u8)> {
-    usize::try_from(w).ok().and_then(|w| SPECULAR.get(w)).map(|c| (c[0], c[1], c[2]))
+/// The `_t` colour of a type; `value` is the voxel's stored colour.
+pub fn type_rgb(t: u16, value: u32) -> Option<[u8; 3]> {
+    TYPE_MAP.iter().find(|e| e.1 == t && e.2.is_none_or(|v| v == value)).map(|e| unpack(e.0))
+}
+
+/// The `_s` colour of a finish.
+pub fn specular_rgb(w: u8) -> Option<[u8; 3]> {
+    SPECULAR.get(w as usize).copied()
 }
 
 fn err(msg: impl Into<String>) -> Error {
@@ -295,52 +309,39 @@ fn plural(n: usize) -> &'static str {
 /// `from_blueprint`: the four authoring `.qb` files for a decoded blueprint.
 pub fn from_blueprint(decoded: &Decoded, stem: &str) -> Result<Export> {
     let attach = codec::attachment_point(decoded);
-    let [mut sx, mut sy, mut sz] = decoded.size;
-    let (mut mnx, mut mny, mut mnz) = (0, 0, 0);
-    if let Some([ax, ay, az]) = attach {
-        (mnx, mny, mnz) = (ax.min(0), ay.min(0), az.min(0));
-        sx = sx.max(ax + 1) - mnx;
-        sy = sy.max(ay + 1) - mny;
-        sz = sz.max(az + 1) - mnz;
-    }
-    let qx = |x: i64| sx - 1 - (x - mnx);
+    let mn = attach.map(|a| a.min(0));
+    let [sx, sy, sz] = std::array::from_fn(|i| decoded.size[i].max(attach[i] + 1) - mn[i]);
+    let qx = |x: i64| sx - 1 - (x - mn[0]);
     // One grid of [base, alpha, specular, type] colours: the four maps share every key.
     let mut grid: OrderedMap<Cell, [[u8; 3]; 4]> = OrderedMap::with_capacity(decoded.voxels.len());
-    let mut dropped_spec = 0usize;
+    let (mut dropped_spec, mut undrawn) = (0usize, 0usize);
     let mut unmapped: Vec<(u16, usize)> = Vec::new();
     for v in &decoded.voxels {
-        let key = (qx(v.x), v.y - mny, v.z - mnz);
-        let mut rgb = [v.r, v.g, v.b];
-        if materials::is_procedural(v.t, v.r, v.g, v.b) {
-            let (r, g, b, ..) = materials::material_for(v.r, v.g, v.b, v.w, v.t);
-            rgb = [r, g, b];
+        if !kinds::is_drawn(v.t) {
+            undrawn += 1;
+            continue;
         }
-        let index = type_index(v.t).unwrap_or_else(|| {
+        let key = (qx(v.x), v.y - mn[1], v.z - mn[2]);
+        let (r, g, b, ..) = kinds::look(v.r, v.g, v.b, v.w, v.t);
+        let kind = type_rgb(v.t, pack([v.r, v.g, v.b])).unwrap_or_else(|| {
             match unmapped.iter_mut().find(|u| u.0 == v.t) {
                 Some(u) => u.1 += 1,
                 None => unmapped.push((v.t, 1)),
             }
-            0
+            WHITE
         });
         let (a, s) = if materials::material_class(v.t) == Class::Glass {
-            let level = materials::alpha_for_w(v.w as i64) as u8;
-            ([level; 3], SPECULAR[0])
-        } else if v.w > MAX_MAPPED_SPECULAR {
-            dropped_spec += 1;
-            (WHITE, SPECULAR[0])
+            ([materials::alpha_for_w(v.w as i64) as u8; 3], WHITE)
         } else {
-            (WHITE, SPECULAR[v.w as usize])
+            let finish = specular_rgb(v.w & 7);
+            dropped_spec += finish.is_none() as usize;
+            (WHITE, finish.unwrap_or(SPECULAR[0]))
         };
-        grid.insert(key, [rgb, a, s, TYPES[index].1]);
+        grid.insert(key, [[r, g, b], a, s, kind]);
     }
-    let pos = match attach {
-        Some([ax, ay, az]) => {
-            let akey = (qx(ax), ay - mny, az - mnz);
-            grid.insert(akey, [MAGENTA; 4]);
-            [-akey.0, -akey.1, -akey.2]
-        }
-        None => [0, 0, 0],
-    };
+    let marker = (qx(attach[0]), attach[1] - mn[1], attach[2] - mn[2]);
+    grid.insert(marker, [MAGENTA; 4]);
+    let pos = [-marker.0, -marker.1, -marker.2];
     let size = [sx, sy, sz];
     let mut files = Vec::with_capacity(4);
     for (i, suffix) in ["", "_a", "_s", "_t"].iter().enumerate() {
@@ -349,18 +350,18 @@ pub fn from_blueprint(decoded: &Decoded, stem: &str) -> Result<Export> {
         files.push((format!("{name}.qb"), write_qb(&cells, size, &name, pos)?));
     }
 
-    let mut notes = Vec::new();
-    if attach.is_some() {
-        notes.push(format!("The attachment point is written as a magenta voxel at ({}, {}, {}) in all four files.", -pos[0], -pos[1], -pos[2]));
-    } else if decoded.version != 5 {
+    let mut notes = vec![format!("The attachment point is written as a magenta voxel at ({}, {}, {}) in all four files.", marker.0, marker.1, marker.2)];
+    if undrawn > 0 {
         notes.push(format!(
-            "This is a v{} blueprint, which stores no attachment point, so none was written. Add a magenta (255, 0, 255) voxel where the model should be held before compiling it back.",
-            decoded.version
+            "{} voxel{} that the game never draws {} left out. The .blueprint you exported from still has them.",
+            py::thousands(undrawn as i64),
+            plural(undrawn),
+            if undrawn != 1 { "were" } else { "was" }
         ));
     }
     if dropped_spec > 0 {
         notes.push(format!(
-            "{} solid voxel{} use a specular finish beyond the five the material maps can express, and were written as rough. Re-importing this .qb will not bring them back.",
+            "{} solid voxel{} use a specular finish beyond the six the material maps can express, and were written as rough. Re-importing this .qb will not bring them back.",
             py::thousands(dropped_spec as i64),
             plural(dropped_spec)
         ));
@@ -406,6 +407,37 @@ fn classify(files: &[(String, Vec<u8>)]) -> Result<[Option<&[u8]>; 4]> {
     Ok(out)
 }
 
+/// The marker is only a mark: like in the game, the model and each map have there what most of
+/// the cells around it have.
+fn fill_markers(cells: OrderedMap<Cell, [u8; 3]>) -> OrderedMap<Cell, [u8; 3]> {
+    const AROUND: [Cell; 6] = [(0, 0, -1), (-1, 0, 0), (0, 0, 1), (1, 0, 0), (0, 1, 0), (0, -1, 0)];
+    let mut filled = OrderedMap::with_capacity(cells.len());
+    for &(c, rgb) in cells.iter() {
+        if rgb != MAGENTA {
+            filled.insert(c, rgb);
+            continue;
+        }
+        let mut counts: Vec<([u8; 3], usize)> = Vec::new();
+        for by in AROUND {
+            let Some(&near) = cells.get(&(c.0 + by.0, c.1 + by.1, c.2 + by.2)).filter(|n| **n != MAGENTA) else { continue };
+            match counts.iter_mut().find(|e| e.0 == near) {
+                Some(e) => e.1 += 1,
+                None => counts.push((near, 1)),
+            }
+        }
+        let mut most: Option<([u8; 3], usize)> = None;
+        for e in counts {
+            if most.is_none_or(|m| e.1 > m.1) {
+                most = Some(e);
+            }
+        }
+        if let Some((rgb, _)) = most {
+            filled.insert(c, rgb);
+        }
+    }
+    filled
+}
+
 /// `to_blueprint`: compile a `.qb` and its maps into a v5 blueprint plus a summary.
 pub fn to_blueprint(files: &[(String, Vec<u8>)]) -> Result<(Vec<u8>, Value)> {
     let parts = classify(files)?;
@@ -431,7 +463,7 @@ pub fn to_blueprint(files: &[(String, Vec<u8>)]) -> Result<(Vec<u8>, Value)> {
                     size[2]
                 )));
             }
-            maps[i] = Some(m_cells);
+            maps[i] = Some(fill_markers(m_cells));
         }
     }
     let lookup = |i: usize, c: &Cell| maps[i].as_ref().and_then(|m| m.get(c)).copied();
@@ -444,51 +476,37 @@ pub fn to_blueprint(files: &[(String, Vec<u8>)]) -> Result<(Vec<u8>, Value)> {
             attach = Some((-dx, -dy, -dz));
         }
     }
-    let filled_marker = attach.and_then(|(x, y, z)| {
-        [(x + 1, y, z), (x - 1, y, z), (x, y + 1, z), (x, y - 1, z), (x, y, z + 1), (x, y, z - 1)].into_iter().find(|c| cells.get(c).is_some_and(|rgb| *rgb != MAGENTA))
-    });
+    // Without either, the game holds a model in the middle of its matrix, at the bottom.
+    let held = attach.unwrap_or((size[0] - 1 - size[0].div_euclid(2), 0, size[2].div_euclid(2)));
 
+    let cells = fill_markers(cells);
     let mut sorted: Vec<&(Cell, [u8; 3])> = cells.iter().collect();
     sorted.sort_unstable_by_key(|((x, y, z), _)| (*z, *y, *x));
     let mut voxels = Vec::with_capacity(sorted.len());
     let (mut unknown_alpha, mut unknown_type, mut unknown_spec) = (0, 0, 0);
     for &&(cell, mut rgb) in &sorted {
-        let mut src = cell;
-        if rgb == MAGENTA {
-            match filled_marker {
-                Some(donor) if Some(cell) == attach => {
-                    rgb = *cells.get(&donor).unwrap();
-                    src = donor;
+        let mut t = 21;
+        if let Some(colour) = lookup(2, &cell) {
+            match TYPE_MAP.iter().find(|e| e.0 == pack(colour)) {
+                Some(&(_, known, value)) => {
+                    t = known;
+                    rgb = value.map(unpack).unwrap_or(rgb);
                 }
-                _ => continue,
+                None => unknown_type += 1,
             }
         }
-        let index = match lookup(2, &src) {
-            None | Some(MAGENTA) => 0,
-            Some(t) => TYPES.iter().position(|e| e.1 == t).unwrap_or_else(|| {
-                unknown_type += 1;
-                0
-            }),
-        };
-        let t = TYPES[index].0;
         let w = if materials::material_class(t) == Class::Glass {
-            match lookup(0, &src) {
-                None | Some(MAGENTA) => 0,
-                Some(a) if a[0] == a[1] && a[1] == a[2] && VALID_ALPHA.contains(&a[0]) => {
-                    if a[0] == 255 {
-                        0
-                    } else {
-                        ((a[0] as i64 - 16).div_euclid(32)).clamp(0, 7) as u8
-                    }
-                }
+            match lookup(0, &cell) {
+                None => 0,
+                Some([a, g, b]) if a == g && g == b && a % 32 == 16 => (a - 16) / 32,
                 Some(_) => {
                     unknown_alpha += 1;
-                    3
+                    OTHER_ALPHA
                 }
             }
         } else {
-            match lookup(1, &src) {
-                None | Some(MAGENTA) | Some(WHITE) => 0,
+            match lookup(1, &cell) {
+                None | Some(WHITE) => 0,
                 Some(s) => SPECULAR.iter().position(|e| *e == s).map(|w| w as u8).unwrap_or_else(|| {
                     unknown_spec += 1;
                     0
@@ -508,10 +526,7 @@ pub fn to_blueprint(files: &[(String, Vec<u8>)]) -> Result<(Vec<u8>, Value)> {
         v.y -= mn[1];
         v.z -= mn[2];
     }
-    let pos = match attach {
-        Some((ax, ay, az)) => [-(tight[0] - 1 - (ax - mn[0])), -(ay - mn[1]), -(az - mn[2])],
-        None => [-tight[0].div_euclid(2), 0, -tight[2].div_euclid(2)],
-    };
+    let pos = [held.0 - mx[0], mn[1] - held.1, mn[2] - held.2];
     let data = codec::encode(&voxels, 5, Some(pos), &[0, 0, 0, 0], [0, 0, 0], Some(tight))?;
     let mut map_names: Vec<&str> = ["a", "s", "t"].iter().zip(&maps).filter(|(_, m)| m.is_some()).map(|(k, _)| *k).collect();
     map_names.sort_unstable();
@@ -548,5 +563,32 @@ mod tests {
         assert_eq!(d.voxels.len(), 3);
         assert_eq!(d.pos, [-5, 0, -5]);
         assert_eq!(d.voxels, voxels);
+    }
+
+    fn read(base: &[(Cell, [u8; 3])], maps: [&[(Cell, [u8; 3])]; 3]) -> Vec<(u16, u8, u32)> {
+        let write = |cells: &[(Cell, [u8; 3])]| write_qb(cells, [3, 1, 1], "m", [0, 0, 0]).unwrap();
+        let mut files = vec![("m.qb".to_string(), write(base))];
+        files.extend(["m_t.qb", "m_s.qb", "m_a.qb"].iter().zip(maps).map(|(n, m)| (n.to_string(), write(m))));
+        let d = codec::decode_full(&to_blueprint(&files).unwrap().0).unwrap();
+        d.voxels.iter().map(|v| (v.t, v.w, pack([v.r, v.g, v.b]))).collect()
+    }
+
+    #[test]
+    fn maps_are_read_with_the_rules_of_the_game() {
+        let row = |a, b, c| [((0, 0, 0), a), ((1, 0, 0), b), ((2, 0, 0), c)];
+        let plain = [10, 20, 30];
+        let dark = row([128, 0, 0], [128, 0, 0], [128, 0, 0]);
+        let types = row([255, 128, 0], [0, 200, 0], [1, 2, 3]);
+        let finishes = row([0, 128, 128], [0, 128, 0], [128, 0, 128]);
+        assert_eq!(read(&row(plain, plain, plain), [&types, &finishes, &dark]), [(21, 4, 0x0a141e), (2, 1, 2), (28, 5, 0x0a141e)]);
+        let glass = row([128; 3], [128; 3], MAGENTA);
+        let alpha = row([255; 3], [240; 3], MAGENTA);
+        assert_eq!(read(&row(plain, plain, MAGENTA), [&glass, &dark, &alpha]), [(18, 7, 0x0a141e), (18, 7, 0x0a141e), (18, 3, 0x0a141e)]);
+    }
+
+    #[test]
+    fn without_a_marker_the_middle_of_the_matrix_is_held() {
+        let files = [("m.qb".to_string(), write_qb(&[((0, 1, 0), [1, 2, 3])], [5, 3, 4], "m", [0, 0, 0]).unwrap())];
+        assert_eq!(codec::decode_full(&to_blueprint(&files).unwrap().0).unwrap().pos, [2, 1, -2]);
     }
 }

@@ -75,7 +75,7 @@ fn check_dark_voxels(voxels: &[Voxel]) -> Vec<Finding> {
     let hits: Vec<usize> = voxels
         .iter()
         .enumerate()
-        .filter(|(_, v)| !materials::is_procedural(v.t, v.r, v.g, v.b) && (v.r.min(v.g).min(v.b) as u32 + v.r.max(v.g).max(v.b) as u32) < 20)
+        .filter(|(_, v)| !materials::is_procedural(v.t) && (v.r.min(v.g).min(v.b) as u32 + v.r.max(v.g).max(v.b) as u32) < 20)
         .map(|(i, _)| i)
         .collect();
     if hits.is_empty() {
@@ -113,18 +113,9 @@ fn check_floating(cells: &OrderedMap<Cell, usize>) -> Vec<Finding> {
     }]
 }
 
-fn check_attachment(kind: &str, attach: Option<[i64; 3]>, size: [i64; 3], cells: &OrderedMap<Cell, usize>) -> Vec<Finding> {
+fn check_attachment(kind: &str, attach: [i64; 3], size: [i64; 3], cells: &OrderedMap<Cell, usize>) -> Vec<Finding> {
     let mut out = Vec::new();
-    let Some([ax, ay, az]) = attach else {
-        if NEEDS_ATTACHMENT.contains(&kind) {
-            out.push(finding(
-                "warning",
-                "This model stores no attachment point",
-                "Older blueprints (format v3/v4) don't record an origin, so there's nothing to check and nothing to show. The game positions these by other means.",
-            ));
-        }
-        return out;
-    };
+    let [ax, ay, az] = attach;
     let [sx, sy, sz] = size;
     if ["melee", "staff", "bow", "spear", "gun", "fist"].contains(&kind) && !cells.contains(&(ax, ay, az)) {
         out.push(finding(
@@ -269,7 +260,8 @@ pub fn check(decoded: &Decoded, kind: &str) -> Value {
     if !findings.iter().any(|f| f.title.ends_with("almost black")) {
         satisfied.push("No near-black voxels.".into());
     }
-    if let Some([a, b, c]) = attach.filter(|_| NEEDS_ATTACHMENT.contains(&kind)) {
+    if NEEDS_ATTACHMENT.contains(&kind) {
+        let [a, b, c] = attach;
         satisfied.push(format!("Attachment point recorded at ({a}, {b}, {c})."));
     }
     let count = |l: &str| findings.iter().filter(|f| f.level == l).count();

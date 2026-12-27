@@ -3,7 +3,7 @@
 
 use super::codec::{self, Decoded};
 use super::pyobj::Py;
-use super::util::{Error, Kind, Result};
+use super::util::{Cell, Error, Kind, Result};
 
 pub const OPERATIONS: [(&str, &str); 6] = [
     ("rotate_x", "Rotate on X"),
@@ -64,6 +64,26 @@ fn rewrite_entities(blob: &[u8], point: impl Fn(i64, i64, i64) -> Point) -> Resu
     Ok(codec::write_entity_records(&moved, &tail))
 }
 
+/// The game refuses a file in which a placed object has no voxel, so the objects of voxels
+/// that are gone go too. Returns how many went.
+pub fn drop_entities(blob: &[u8], gone: impl Fn(&Cell) -> bool) -> Result<(Vec<u8>, usize)> {
+    let (records, tail) = codec::read_entity_records(blob)
+        .ok_or_else(|| err("This model has placed objects whose data can't be read, so its voxels can't be erased or replaced."))?;
+    let total = records.len();
+    let kept: Vec<_> = records.into_iter().filter(|(x, y, z, _)| !gone(&(*x, *y, *z))).collect();
+    if kept.len() == total {
+        return Ok((blob.to_vec(), 0));
+    }
+    Ok((codec::write_entity_records(&kept, &tail), total - kept.len()))
+}
+
+/// The `(pos, offset)` a reshaped box gets, so that the attachment point stays where it is on
+/// the model.
+pub fn reorigin(version: u32, attach: [i64; 3]) -> ([i64; 3], [i64; 3]) {
+    let pos = attach.map(|a| -a);
+    (pos, if version == 5 { [0, 0, 0] } else { pos })
+}
+
 /// `translate_entities`.
 pub fn translate_entities(blob: &[u8], shift: [i64; 3]) -> Result<Vec<u8>> {
     if shift == [0, 0, 0] {
@@ -78,9 +98,11 @@ pub fn move_on_rig(mut decoded: Decoded, delta: [i128; 3]) -> Result<Decoded> {
         return Err(err("That's further than a part can be moved on its rig."));
     }
     // v5 keeps the origin in its header; v3/v4 write their coordinates around the min corner.
-    let frame = if decoded.version == 5 { &mut decoded.pos } else { &mut decoded.offset };
-    for (c, d) in frame.iter_mut().zip(delta) {
-        *c += d as i64;
+    for (i, d) in delta.into_iter().enumerate() {
+        decoded.pos[i] += d as i64;
+        if decoded.version != 5 {
+            decoded.offset[i] += d as i64;
+        }
     }
     Ok(decoded)
 }
@@ -108,19 +130,11 @@ pub fn apply(decoded: &Decoded, ops: &Py) -> Result<Decoded> {
         for v in &mut voxels {
             (v.x, v.y, v.z) = point(v.x, v.y, v.z);
         }
-        if let Some([x, y, z]) = attach {
-            let (x, y, z) = point(x, y, z);
-            attach = Some([x, y, z]);
-        }
+        let (x, y, z) = point(attach[0], attach[1], attach[2]);
+        attach = [x, y, z];
         entity_blob = rewrite_entities(&entity_blob, &point)?;
     }
-    let half = |v: i64| -v.div_euclid(2);
-    let pos = match attach {
-        Some([x, y, z]) => [-x, -y, -z],
-        None if decoded.version == 5 => [half(size[0]), decoded.pos[1], half(size[2])],
-        None => [half(size[0]), half(size[1]), half(size[2])],
-    };
-    let offset = if matches!(decoded.version, 3 | 4) { [half(size[0]), half(size[1]), half(size[2])] } else { decoded.offset };
+    let (pos, offset) = reorigin(decoded.version, attach);
     Ok(Decoded { version: decoded.version, size, pos, voxels, entity_blob, offset })
 }
 

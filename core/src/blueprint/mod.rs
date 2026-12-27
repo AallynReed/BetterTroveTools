@@ -10,6 +10,7 @@ mod binfab;
 pub mod codec;
 mod editor;
 mod game_data;
+pub mod kinds;
 mod lint;
 pub mod materials;
 mod merge;

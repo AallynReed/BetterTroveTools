@@ -467,14 +467,6 @@ pub fn write_ints<T: std::fmt::Display>(out: &mut String, items: impl IntoIterat
     out.push(']');
 }
 
-/// `null` or `[x, y, z]`.
-pub fn write_opt_ints(out: &mut String, v: Option<&[i64]>) {
-    match v {
-        Some(v) => write_ints(out, v.iter()),
-        None => out.push_str("null"),
-    }
-}
-
 /// A JSON object written field by field.
 pub struct Obj<'a> {
     pub out: &'a mut String,

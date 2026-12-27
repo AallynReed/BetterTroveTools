@@ -1,7 +1,8 @@
 //! utils/kiwi_blueprint/codec.py: Trove's `.blueprint` (kiwib) format, both ways.
 //!
 //! v3/v4: `kiwib`, u32 version, uleb count, then per voxel zigzag x/y/z, u16 type and
-//! B, G, R, w bytes, then the entity section verbatim. v5: the body after the 9-byte
+//! B, G, R, w bytes, and in v4 the entity section, which counts with a uleb and stores where
+//! the objects really are. v5: the body after the 9-byte
 //! header is one zlib stream: i32 pos[3], size[3], count, start, deltas[count-1],
 //! u16 types[count], u32 colours[count] (`w<<24 | r<<16 | g<<8 | b`), entity section.
 
@@ -29,8 +30,9 @@ pub struct Decoded {
     pub size: [i64; 3],
     pub pos: [i64; 3],
     pub voxels: Vec<Voxel>,
+    /// Always as v5 stores it: a u32 count and places counted from the corner of the box.
     pub entity_blob: Vec<u8>,
-    /// The signed min corner v3/v4 stored.
+    /// The signed min corner v3/v4 stored, which is also their `pos`.
     pub offset: [i64; 3],
 }
 
@@ -123,7 +125,6 @@ fn decode_v34(data: &[u8], version: u32) -> Result<Decoded> {
     if raw.is_empty() {
         return Err(err("Blueprint contains no voxels (empty placeholder)."));
     }
-    let entity_blob = data[pos..].to_vec();
     let (mut mn, mut mx) = ([i64::MAX; 3], [i64::MIN; 3]);
     for v in &raw {
         for (i, c) in [v.x, v.y, v.z].into_iter().enumerate() {
@@ -137,9 +138,8 @@ fn decode_v34(data: &[u8], version: u32) -> Result<Decoded> {
         v.y -= mn[1];
         v.z -= mn[2];
     }
-    // No stored origin: Trove centres the box.
-    let pos = [-size[0].div_euclid(2), -size[1].div_euclid(2), -size[2].div_euclid(2)];
-    Ok(Decoded { version, size, pos, voxels: raw, entity_blob, offset: mn })
+    let entity_blob = if version == 4 { entities_from_v4(&data[pos..], mn)? } else { Vec::new() };
+    Ok(Decoded { version, size, pos: mn, voxels: raw, entity_blob, offset: mn })
 }
 
 fn decode_v5(data: &[u8]) -> Result<Decoded> {
@@ -193,10 +193,12 @@ pub fn decode_full(data: &[u8]) -> Result<Decoded> {
     }
 }
 
-/// Where the model attaches to a hand or a head: world zero in the voxel frame. v5 only.
-pub fn attachment_point(d: &Decoded) -> Option<[i64; 3]> {
-    (d.version == 5).then(|| [-d.pos[0], -d.pos[1], -d.pos[2]])
+/// The place that the game puts on the hand, the head or the bone. v3 and v4 have it at 0, 0, 0.
+pub fn attachment_point(d: &Decoded) -> [i64; 3] {
+    d.pos.map(|p| -p)
 }
+
+const UNREADABLE_ENTITIES: &str = "The placed objects in this blueprint can't be read.";
 
 /// One placed object: its model-local position and its opaque sub-message.
 pub type EntityRecord = (i64, i64, i64, Vec<u8>);
@@ -206,9 +208,12 @@ pub fn read_entity_records(blob: &[u8]) -> Option<(Vec<EntityRecord>, Vec<u8>)> 
     if blob.len() < 4 {
         return Some((Vec::new(), Vec::new()));
     }
-    let count = u32::from_le_bytes(blob[..4].try_into().unwrap());
+    entity_records(blob, 4, u32::from_le_bytes(blob[..4].try_into().unwrap()))
+}
+
+fn entity_records(blob: &[u8], start: usize, count: u32) -> Option<(Vec<EntityRecord>, Vec<u8>)> {
     let mut records = Vec::new();
-    let mut i = 4;
+    let mut i = start;
     for _ in 0..count {
         let (x, p) = read_svarint(blob, i).ok()?;
         let (y, p) = read_svarint(blob, p).ok()?;
@@ -232,6 +237,30 @@ pub fn write_entity_records(records: &[EntityRecord], tail: &[u8]) -> Vec<u8> {
     }
     out.extend_from_slice(tail);
     out
+}
+
+fn moved(records: Vec<EntityRecord>, by: [i64; 3]) -> Vec<EntityRecord> {
+    records.into_iter().map(|(x, y, z, sub)| (x + by[0], y + by[1], z + by[2], sub)).collect()
+}
+
+fn entities_from_v4(blob: &[u8], offset: [i64; 3]) -> Result<Vec<u8>> {
+    if blob.is_empty() {
+        return Ok(Vec::new());
+    }
+    let read = read_uleb128(blob, 0).ok().and_then(|(count, at)| entity_records(blob, at, count));
+    let (records, tail) = read.ok_or_else(|| err(UNREADABLE_ENTITIES))?;
+    Ok(write_entity_records(&moved(records, offset.map(|o| -o)), &tail))
+}
+
+fn entities_to_v4(blob: &[u8], offset: [i64; 3]) -> Result<Vec<u8>> {
+    if blob.is_empty() {
+        return Ok(Vec::new());
+    }
+    let (records, tail) = read_entity_records(blob).ok_or_else(|| err(UNREADABLE_ENTITIES))?;
+    let mut out = Vec::new();
+    write_uleb128(&mut out, records.len() as i128);
+    out.extend_from_slice(&write_entity_records(&moved(records, offset), &tail)[4..]);
+    Ok(out)
 }
 
 /// `parse_entity_section(blob)["count"]`: the declared count, exact or not.
@@ -263,7 +292,9 @@ pub fn encode(voxels: &[Voxel], version: u32, pos: Option<[i64; 3]>, entity_blob
         return Err(err("A voxel lies outside the blueprint's bounding box."));
     }
     if version != 5 {
-        return Ok(encode_v34(voxels, version, entity_blob, offset));
+        // v3 has no room for placed objects.
+        let entities = if version == 4 { entities_to_v4(entity_blob, offset)? } else { Vec::new() };
+        return Ok(encode_v34(voxels, version, &entities, offset));
     }
     encode_v5(voxels, size, pos, if entity_blob.is_empty() { &[0, 0, 0, 0] } else { entity_blob })
 }
@@ -351,7 +382,7 @@ mod tests {
         assert_eq!(d.pos, [-1, 0, -1]);
         assert_eq!(d.voxels, voxels);
         assert_eq!(d.entity_blob, vec![0, 0, 0, 0]);
-        assert_eq!(attachment_point(&d), Some([1, 0, 1]));
+        assert_eq!(attachment_point(&d), [1, 0, 1]);
         assert_eq!(encode_decoded(&d).unwrap(), data);
     }
 
@@ -366,9 +397,15 @@ mod tests {
             write_svarint(&mut data, z);
             data.extend_from_slice(&[21, 0, 1, 2, 3, 0]);
         }
-        data.extend_from_slice(&[0, 0, 0, 0]);
+        write_uleb128(&mut data, 1);
+        for at in [-2i64, 1, 5] {
+            write_svarint(&mut data, at);
+        }
+        data.extend_from_slice(&[2, 7, 7]);
         let d = decode_full(&data).unwrap();
         assert_eq!(d.offset, [-3, 0, 5]);
+        assert_eq!(attachment_point(&d), [3, 0, -5]);
+        assert_eq!(read_entity_records(&d.entity_blob), Some((vec![(1, 1, 0, vec![7, 7])], Vec::new())));
         assert_eq!(d.size, [2, 2, 1]);
         assert_eq!(encode_decoded(&d).unwrap(), data);
         assert!(!is_empty_blueprint(&data));

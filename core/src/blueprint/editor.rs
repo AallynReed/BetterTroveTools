@@ -7,6 +7,7 @@ use std::sync::OnceLock;
 use serde_json::{json, Map, Value};
 
 use super::codec::{self, Decoded, Voxel};
+use super::kinds;
 use super::lint;
 use super::materials;
 use super::merge;
@@ -84,7 +85,7 @@ pub fn inspect(raw: &[u8], name: &str) -> Result<Inspected> {
     let mut seen: Vec<((u16, u8), usize)> = Vec::new();
     let mut seen_at: FxMap<(u16, u8), usize> = fx_map(64);
     for v in voxels {
-        let (r, g, b, k, lv, sp) = materials::material_for(v.r, v.g, v.b, v.w, v.t);
+        let (r, g, b, k, lv, sp) = kinds::look(v.r, v.g, v.b, v.w, v.t);
         rgb.push((r as u32) << 16 | (g as u32) << 8 | b as u32);
         kind.push(k);
         level.push(lv);
@@ -95,7 +96,7 @@ pub fn inspect(raw: &[u8], name: &str) -> Result<Inspected> {
         if v.t == materials::PLACEHOLDER_TYPE {
             placeholders += 1;
         }
-        if materials::is_procedural(v.t, v.r, v.g, v.b) {
+        if materials::is_procedural(v.t) {
             procedural += 1;
         }
         match seen_at.get(&(v.t, v.w)) {
@@ -114,8 +115,8 @@ pub fn inspect(raw: &[u8], name: &str) -> Result<Inspected> {
     o.int("count", n as i64);
     pyobj::write_ints(o.key("size"), decoded.size);
     o.int("version", decoded.version as i64);
-    pyobj::write_opt_ints(o.key("attachment"), codec::attachment_point(&decoded).as_ref().map(|a| &a[..]));
-    pyobj::write_ints(o.key("origin"), if decoded.version == 5 { decoded.pos } else { decoded.offset });
+    pyobj::write_ints(o.key("attachment"), codec::attachment_point(&decoded));
+    pyobj::write_ints(o.key("origin"), decoded.pos);
     o.out.push_str(", ");
     o.out.push_str(statics_json());
     pyobj::write_ints(o.key("x"), voxels.iter().map(|v| v.x));
@@ -128,10 +129,10 @@ pub fn inspect(raw: &[u8], name: &str) -> Result<Inspected> {
     pyobj::write_ints(o.key("type"), voxels.iter().map(|v| v.t));
     pyobj::write_ints(o.key("w"), voxels.iter().map(|v| v.w));
     pyobj::write_ints(o.key("edit"), voxels.iter().map(|v| materials::is_editable(v.t) as u8));
-    pyobj::write_ints(o.key("paint"), voxels.iter().map(|v| !materials::is_procedural(v.t, v.r, v.g, v.b) as u8));
+    pyobj::write_ints(o.key("paint"), voxels.iter().map(|v| !materials::is_procedural(v.t) as u8));
     let materials_list: Vec<Value> = seen
         .iter()
-        .map(|&((t, w), count)| json!({"type": t, "w": w, "count": count, "label": materials::describe(t, w as i64), "editable": materials::is_editable(t)}))
+        .map(|&((t, w), count)| json!({"type": t, "w": w, "count": count, "label": materials::describe(t, w), "editable": materials::is_editable(t)}))
         .collect();
     o.value("materials", &Value::Array(materials_list));
     o.value(
@@ -255,16 +256,10 @@ fn reframe(voxels: &mut [Voxel], decoded: &Decoded) -> Result<Frame> {
             v.y += shift[1];
             v.z += shift[2];
         }
-        attach = attach.map(|a| [a[0] + shift[0], a[1] + shift[1], a[2] + shift[2]]);
+        attach = [attach[0] + shift[0], attach[1] + shift[1], attach[2] + shift[2]];
         entity_blob = bp_transform::translate_entities(&entity_blob, shift)?;
     }
-    let half = |v: i64| -v.div_euclid(2);
-    let pos = match attach {
-        Some([x, y, z]) => [-x, -y, -z],
-        None if decoded.version == 5 => [half(size[0]), decoded.pos[1], half(size[2])],
-        None => [half(size[0]), half(size[1]), half(size[2])],
-    };
-    let offset = if matches!(decoded.version, 3 | 4) { [half(size[0]), half(size[1]), half(size[2])] } else { decoded.offset };
+    let (pos, offset) = bp_transform::reorigin(decoded.version, attach);
     Ok((size, pos, offset, entity_blob))
 }
 
@@ -279,12 +274,14 @@ fn summary_of(v: Value) -> Summary {
 
 /// `apply_edits(raw, edits)`.
 pub fn apply_edits(raw: &[u8], edits: &Py) -> Result<(Vec<u8>, Summary)> {
-    let decoded = decode_or_raise(raw)?;
+    let mut decoded = decode_or_raise(raw)?;
     let (changes, deletes, adds) = coerce_edits(edits, decoded.voxels.len())?;
     let mut out: Vec<Voxel> = Vec::with_capacity(decoded.voxels.len() + adds.len());
     let (mut recoloured, mut rematerialised, mut ignored) = (0, 0, 0);
+    let mut gone: HashSet<Cell, FxBuild> = HashSet::with_hasher(FxBuild::default());
     for (i, v) in decoded.voxels.iter().enumerate() {
         if deletes.contains(&i) {
+            gone.insert((v.x, v.y, v.z));
             continue;
         }
         let Some(change) = changes.get(&i) else {
@@ -303,7 +300,7 @@ pub fn apply_edits(raw: &[u8], edits: &Py) -> Result<(Vec<u8>, Summary)> {
             }
         }
         if let Some(packed) = change.rgb {
-            if materials::is_procedural(v.t, v.r, v.g, v.b) {
+            if materials::is_procedural(v.t) {
                 ignored += 1;
             } else {
                 nv.r = (packed >> 16) as u8;
@@ -322,7 +319,10 @@ pub fn apply_edits(raw: &[u8], edits: &Py) -> Result<(Vec<u8>, Summary)> {
         for a in &adds {
             let nv = Voxel { x: a.cell.0, y: a.cell.1, z: a.cell.2, r: (a.rgb >> 16) as u8, g: (a.rgb >> 8) as u8, b: a.rgb as u8, w: a.w, t: a.t };
             match occupied.get(&a.cell) {
-                Some(&i) => out[i] = nv,
+                Some(&i) => {
+                    out[i] = nv;
+                    gone.insert(a.cell);
+                }
                 None => {
                     occupied.insert(a.cell, out.len());
                     out.push(nv);
@@ -336,6 +336,11 @@ pub fn apply_edits(raw: &[u8], edits: &Py) -> Result<(Vec<u8>, Summary)> {
     if out.len() > EDITOR_VOXEL_CAP {
         return Err(Error::editor(format!("That would take the model past the editor's {} voxel limit.", py::thousands(EDITOR_VOXEL_CAP as i64))));
     }
+    let mut removed = 0;
+    if !gone.is_empty() {
+        (decoded.entity_blob, removed) =
+            bp_transform::drop_entities(&decoded.entity_blob, |cell| gone.contains(cell)).map_err(|e| e.into_editor(&[Kind::Transform]))?;
+    }
     let (size, pos, offset, entity_blob) = if !adds.is_empty() || !deletes.is_empty() {
         reframe(&mut out, &decoded)?
     } else {
@@ -348,6 +353,7 @@ pub fn apply_edits(raw: &[u8], edits: &Py) -> Result<(Vec<u8>, Summary)> {
         "rematerialised": rematerialised,
         "added": adds.len(),
         "erased": deletes.len(),
+        "objects_removed": removed,
         "size": size,
         "ignored": ignored,
         "version": decoded.version,
@@ -405,7 +411,7 @@ pub fn composite(raw: &[u8], edits: &Py, layers: &[&[u8]], specs: &Py, anchor_at
         return Err(Error::editor("The anchor layer isn't in the stack."));
     }
     let anchor = anchor_at as usize;
-    let caught = [Kind::Merge, Kind::Blueprint];
+    let caught = [Kind::Merge, Kind::Blueprint, Kind::Transform];
     let mut stack = Vec::with_capacity(layers.len() + 1);
     for (data, (mode, off, layer_edits)) in layers.iter().zip(placements) {
         let painted = if layer_edits.truthy() { apply_edits(data, &layer_edits)?.0 } else { data.to_vec() };
